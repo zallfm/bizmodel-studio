@@ -14,7 +14,9 @@ import {
   type SensitivityTargetMetric,
   type TornadoDriverKey,
   analyzePricing,
+  applyDriverOverrides,
   calculateActualsVariance,
+  evaluateBusinessCase,
   evaluateModel,
   exportBoardMemoMarkdown,
   exportCsvPack,
@@ -28,37 +30,14 @@ import {
 } from '../../../domain/index.js';
 import { assertValidSlug } from '../../../infrastructure/storage/model-schema-validator.js';
 
-function applyDriverOverridesToModel(
-  model: BusinessModel,
-  overrides?: DriverOverrides,
-): BusinessModel {
-  if (!overrides) return model;
-  return {
-    ...model,
-    financials: {
-      ...model.financials,
-      monthlyNewCustomers:
-        overrides.monthlyNewCustomers ?? model.financials.monthlyNewCustomers,
-      monthlyCustomerGrowthRatePct:
-        overrides.monthlyCustomerGrowthRatePct ??
-        model.financials.monthlyCustomerGrowthRatePct,
-      monthlyLogoChurnRatePct:
-        overrides.monthlyLogoChurnRatePct ?? model.financials.monthlyLogoChurnRatePct,
-      monthlyExpansionRatePct:
-        overrides.monthlyExpansionRatePct ?? model.financials.monthlyExpansionRatePct,
-      monthlyContractionRatePct:
-        overrides.monthlyContractionRatePct ?? model.financials.monthlyContractionRatePct,
-      cac: overrides.cac ?? model.financials.cac,
-      cogsPctOfRevenue: overrides.cogsPctOfRevenue ?? model.financials.cogsPctOfRevenue,
-      fixedMonthlyOpex: overrides.fixedMonthlyOpex ?? model.financials.fixedMonthlyOpex,
-      annualBillingSharePct:
-        overrides.annualBillingSharePct ?? model.financials.annualBillingSharePct,
-    },
-    pricing: {
-      ...model.pricing,
-      priceMultiplier: overrides.priceMultiplier ?? model.pricing.priceMultiplier,
-    },
-  };
+function parseScenarioParam(raw?: string): ScenarioName {
+  if (raw === undefined || raw === '') return 'base';
+  if (raw === 'bear' || raw === 'base' || raw === 'bull') return raw;
+  throw new ModelValidationError(`Invalid scenario '${raw}'. Expected one of: bear, base, bull`);
+}
+
+function parseBooleanParam(raw?: string | boolean): boolean {
+  return raw === true || raw === 'true';
 }
 
 function getDriverBaseValue(model: BusinessModel, driver: TornadoDriverKey): number {
@@ -118,16 +97,19 @@ export async function registerAnalyticsRoutes(
   }>('/api/v1/models/:id/evaluate', async (request) => {
     const id = assertValidSlug(request.params.id, 'model');
     const model = await ctx.manageModels.get(id);
-    const scenario = request.body?.scenario ?? 'base';
+    const scenario = parseScenarioParam(request.body?.scenario);
     const overrides = request.body?.overrides;
+    const effectiveModel = applyDriverOverrides(model, overrides);
     const projection = await ctx.evaluateModel.execute(model, { scenario, overrides });
-    const effectiveModel = applyDriverOverridesToModel(model, overrides);
+    const businessCase = evaluateBusinessCase(effectiveModel);
     const lint = lintModel(effectiveModel, {
       projection,
+      businessCase,
+      overrides,
       monteCarloIterations: 150,
       seed: 42,
     });
-    return { projection, lint };
+    return { projection, lint, businessCase };
   });
 
   app.get<{ Params: { id: string } }>(
@@ -309,14 +291,79 @@ export async function registerAnalyticsRoutes(
   });
 
   app.get<{
+    Params: { id: string };
+    Querystring: { scenario?: ScenarioName; blendActuals?: string | boolean };
+  }>('/api/v1/models/:id/actuals-variance', async (request) => {
+    const id = assertValidSlug(request.params.id, 'model');
+    const scenario = parseScenarioParam(request.query?.scenario);
+    const blendActuals = parseBooleanParam(request.query?.blendActuals);
+    const model = await ctx.manageModels.get(id);
+    const projection = evaluateModel(model, {
+      scenario,
+      overrides: blendActuals ? { blendActuals: true } : undefined,
+    });
+    return calculateActualsVariance(projection, model.actuals ?? []);
+  });
+
+  app.get<{
+    Params: { id: string };
+    Querystring: { initialOptionPoolPct?: string | number };
+  }>('/api/v1/models/:id/cap-table', async (request) => {
+    const id = assertValidSlug(request.params.id, 'model');
+    const rawPool = request.query?.initialOptionPoolPct;
+    const initialOptionPoolPct = rawPool !== undefined ? Number(rawPool) : 10;
+    if (!Number.isFinite(initialOptionPoolPct) || initialOptionPoolPct < 0 || initialOptionPoolPct > 99) {
+      throw new ModelValidationError('initialOptionPoolPct must be a finite number between 0 and 99');
+    }
+    return ctx.evaluateModel.evaluateCapTable(id, initialOptionPoolPct);
+  });
+
+  app.get<{
+    Params: { id: string };
+    Querystring: { scenario?: ScenarioName; blendActuals?: string | boolean };
+  }>('/api/v1/models/:id/export/xlsx', async (request, reply) => {
+    const id = assertValidSlug(request.params.id, 'model');
+    const scenario = parseScenarioParam(request.query?.scenario);
+    const blendActuals = parseBooleanParam(request.query?.blendActuals);
+    const bytes = await ctx.evaluateModel.exportExcel(id, {
+      scenario,
+      overrides: blendActuals ? { blendActuals: true } : undefined,
+    });
+    return reply
+      .header(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      )
+      .header('Content-Disposition', `attachment; filename="${id}-${scenario}.xlsx"`)
+      .send(Buffer.from(bytes));
+  });
+
+  app.get<{
     Params: { id: string; format: string };
-    Querystring: { scenario?: ScenarioName };
-  }>('/api/v1/models/:id/export/:format', async (request) => {
+    Querystring: { scenario?: ScenarioName; blendActuals?: string | boolean };
+  }>('/api/v1/models/:id/export/:format', async (request, reply) => {
     const id = assertValidSlug(request.params.id, 'model');
     const format = request.params.format.toLowerCase();
-    const scenario = request.query?.scenario ?? 'base';
+    const scenario = parseScenarioParam(request.query?.scenario);
+    const blendActuals = parseBooleanParam(request.query?.blendActuals);
+    if (format === 'xlsx') {
+      const bytes = await ctx.evaluateModel.exportExcel(id, {
+        scenario,
+        overrides: blendActuals ? { blendActuals: true } : undefined,
+      });
+      return reply
+        .header(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        .header('Content-Disposition', `attachment; filename="${id}-${scenario}.xlsx"`)
+        .send(Buffer.from(bytes));
+    }
     const model = await ctx.manageModels.get(id);
-    const projection = evaluateModel(model, { scenario });
+    const projection = evaluateModel(model, {
+      scenario,
+      overrides: blendActuals ? { blendActuals: true } : undefined,
+    });
 
     switch (format) {
       case 'memo': {

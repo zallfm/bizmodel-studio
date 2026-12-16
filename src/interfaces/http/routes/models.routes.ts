@@ -78,7 +78,8 @@ export async function registerModelRoutes(
   });
 
   app.get<{ Params: { id: string } }>('/api/v1/models/:id', async (request) => {
-    const model = await ctx.manageModels.get(request.params.id);
+    const id = assertValidSlug(request.params.id, 'model');
+    const model = await ctx.manageModels.get(id);
     return { id: model.metadata.id, model };
   });
 
