@@ -720,6 +720,8 @@ export interface AiAdvisoryResponse {
   provider: string;
   model: string;
   offlineFallback: boolean;
+  fallbackReason?: string | undefined;
+  tokensUsed?: number | undefined;
   skillsApplied: string[];
   content: string;
   keyHighlights: string[];

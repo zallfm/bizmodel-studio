@@ -2,7 +2,11 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ByokAiAdapter } from '../../src/infrastructure/llm/byok-ai-adapter.js';
+import {
+  ByokAiAdapter,
+  normalizeAnthropicUrl,
+  normalizeOpenAiCompatUrl,
+} from '../../src/infrastructure/llm/byok-ai-adapter.js';
 import { createHttpServer } from '../../src/interfaces/http/server.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '../..');
@@ -43,7 +47,7 @@ describe('HTTP REST API Integration Tests', () => {
 
     const docsJson = await app.inject({ method: 'GET', url: '/docs/json' });
     expect(docsJson.statusCode).toBe(200);
-    expect(Object.keys(docsJson.json().paths)).toHaveLength(25);
+    expect(Object.keys(docsJson.json().paths)).toHaveLength(26);
 
     const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
     expect(tpl.statusCode).toBe(200);
@@ -361,6 +365,136 @@ describe('HTTP REST API Integration Tests', () => {
       );
     } finally {
       fetchSpy.mockRestore();
+    }
+
+    // Verify URL normalization + OpenAI-compat reasoning_content / multipart + fallbackReason transparency
+    expect(normalizeOpenAiCompatUrl('https://api.example.com/v1/')).toBe(
+      'https://api.example.com/v1/chat/completions',
+    );
+    expect(normalizeOpenAiCompatUrl('https://api.example.com/v1/chat/completions')).toBe(
+      'https://api.example.com/v1/chat/completions',
+    );
+    expect(normalizeAnthropicUrl('https://api.anthropic.com')).toBe(
+      'https://api.anthropic.com/v1/messages',
+    );
+    expect(normalizeAnthropicUrl('https://api.anthropic.com/v1')).toBe(
+      'https://api.anthropic.com/v1/messages',
+    );
+
+    const compatSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: '',
+                  reasoning_content: 'Mocked reasoning CFO memo',
+                },
+              },
+            ],
+            usage: { total_tokens: 128 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'Live VC bullet 1' } }],
+            usage: { total_tokens: 95 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response('Unauthorized Bearer secret-mock-token', {
+          status: 401,
+          headers: { 'Content-Type': 'text/plain' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'OK' } }],
+            usage: { total_tokens: 12 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    try {
+      const compatAdapter = new ByokAiAdapter({
+        provider: 'openai-compatible',
+        baseUrl: 'https://mock.compat.local/v1/chat/completions',
+        model: 'mock-reasoner',
+        apiKey: 'mock-key-1',
+      });
+      const compatOut = await compatAdapter.advise(
+        { modelId: 'b2b-saas-plg', mode: 'vc-red-team' },
+        'sys',
+        'usr',
+      );
+      expect(compatOut.content).toBe('Mocked reasoning CFO memo');
+      expect(compatOut.tokensUsed).toBe(128);
+
+      const liveRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models/b2b-saas-plg/ai/advise',
+        payload: {
+          mode: 'vc-red-team',
+          offlineOnly: false,
+          provider: 'openai-compatible',
+          baseUrl: 'https://mock.compat.local/v1',
+          model: 'mock-model',
+          apiKey: 'mock-key-2',
+        },
+      });
+      expect(liveRes.statusCode).toBe(200);
+      expect(liveRes.json().offlineFallback).toBe(false);
+      expect(liveRes.json().tokensUsed).toBe(95);
+      expect(liveRes.json().content).toBe('Live VC bullet 1');
+
+      const fallbackRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models/b2b-saas-plg/ai/advise',
+        payload: {
+          mode: 'vc-red-team',
+          offlineOnly: false,
+          provider: 'openai-compatible',
+          baseUrl: 'https://mock.compat.local/v1',
+          model: 'mock-model',
+          apiKey: 'mock-key-3',
+        },
+      });
+      expect(fallbackRes.statusCode).toBe(200);
+      expect(fallbackRes.json().offlineFallback).toBe(true);
+      expect(fallbackRes.json().fallbackReason).toContain('HTTP 401');
+      expect(fallbackRes.json().fallbackReason).not.toContain('secret-mock-token');
+
+      const testConnRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/test',
+        payload: {
+          provider: 'openai-compatible',
+          baseUrl: 'https://mock.compat.local/v1',
+          model: 'mock-model',
+          apiKey: 'mock-key-4',
+        },
+      });
+      expect(testConnRes.statusCode).toBe(200);
+      expect(testConnRes.json().ok).toBe(true);
+      expect(testConnRes.json().preview).toBe('OK');
+
+      const missingKeyTest = await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/test',
+        payload: { provider: 'openai-compatible', baseUrl: 'https://mock.compat.local/v1' },
+      });
+      expect(missingKeyTest.statusCode).toBe(200);
+      expect(missingKeyTest.json().ok).toBe(false);
+    } finally {
+      compatSpy.mockRestore();
     }
   });
 });

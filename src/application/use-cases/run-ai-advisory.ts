@@ -82,6 +82,7 @@ export class RunAiAdvisoryUseCase {
         provider: completion.provider,
         model: completion.model,
         offlineFallback: false,
+        ...(completion.tokensUsed !== undefined ? { tokensUsed: completion.tokensUsed } : {}),
         skillsApplied,
         content: completion.content,
         keyHighlights: [
@@ -91,8 +92,16 @@ export class RunAiAdvisoryUseCase {
         ],
         generatedAt: new Date().toISOString(),
       };
-    } catch {
-      return generateOfflineAdvisory(req, ctx, skillsApplied);
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const safeReason = rawMessage
+        .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+        .replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]')
+        .slice(0, 280);
+      return {
+        ...generateOfflineAdvisory(req, ctx, skillsApplied),
+        fallbackReason: safeReason || 'Upstream BYOK provider request failed',
+      };
     }
   }
 }

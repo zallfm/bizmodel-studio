@@ -1,6 +1,7 @@
 /**
  * 5-Provider BYOK AI CFO Adapter (OpenAI, Anthropic, Gemini, OpenRouter/Compat, Ollama).
- * Uses native fetch + 30s AbortController timeout. Never persists API keys to disk.
+ * Uses native fetch + configurable AbortController timeout (default 240s).
+ * Never persists API keys to disk or leaks credentials in errors.
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
@@ -38,6 +39,24 @@ const DEFAULT_MODELS: Record<ByokProvider, string> = {
   openrouter: 'openai/gpt-4o-mini',
 };
 
+const DEFAULT_TIMEOUT_MS = 240_000;
+const MIN_TIMEOUT_MS = 5_000;
+const MAX_TIMEOUT_MS = 300_000;
+
+function resolveTimeoutMs(explicitMs?: number): number {
+  if (typeof explicitMs === 'number' && Number.isFinite(explicitMs)) {
+    return Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, explicitMs));
+  }
+  const envRaw = process.env.BIZMODEL_AI_TIMEOUT_MS;
+  if (envRaw) {
+    const parsed = Number(envRaw);
+    if (Number.isFinite(parsed)) {
+      return Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, parsed));
+    }
+  }
+  return DEFAULT_TIMEOUT_MS;
+}
+
 function normalizeOllamaBaseUrl(rawUrl?: string): string {
   const base = (rawUrl && rawUrl.trim() ? rawUrl.trim() : DEFAULT_OLLAMA_URL)
     .replace(/\/+$/, '')
@@ -47,6 +66,59 @@ function normalizeOllamaBaseUrl(rawUrl?: string): string {
 
 function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/, '');
+}
+
+export function normalizeOpenAiCompatUrl(baseUrl: string): string {
+  const trimmed = stripTrailingSlashes(baseUrl.trim());
+  if (/\/chat\/completions$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/chat/completions`;
+}
+
+export function normalizeAnthropicUrl(baseUrl: string): string {
+  const trimmed = stripTrailingSlashes(baseUrl.trim());
+  if (/\/messages$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/\/v\d+$/i.test(trimmed)) {
+    return `${trimmed}/messages`;
+  }
+  return `${trimmed}/v1/messages`;
+}
+
+export function sanitizeSecretError(message: string, secret?: string): string {
+  let clean = message
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]');
+  if (secret && secret.trim().length > 0) {
+    clean = clean.split(secret.trim()).join('[REDACTED]');
+  }
+  return clean;
+}
+
+function extractOpenAiContent(message?: {
+  content?: string | Array<{ type?: string; text?: string }> | null;
+  reasoning_content?: string | null;
+}): string | undefined {
+  if (!message) return undefined;
+  const rawContent = message.content;
+  if (typeof rawContent === 'string' && rawContent.trim().length > 0) {
+    return rawContent.trim();
+  }
+  if (Array.isArray(rawContent)) {
+    const joined = rawContent
+      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+      .join('\n')
+      .trim();
+    if (joined.length > 0) {
+      return joined;
+    }
+  }
+  if (typeof message.reasoning_content === 'string' && message.reasoning_content.trim().length > 0) {
+    return message.reasoning_content.trim();
+  }
+  return undefined;
 }
 
 export class ByokAiAdapter implements AiAdvisorPort {
@@ -62,7 +134,7 @@ export class ByokAiAdapter implements AiAdvisorPort {
     this.apiKey = config?.apiKey ?? process.env.BIZMODEL_AI_API_KEY;
     this.model = config?.model ?? process.env.BIZMODEL_AI_MODEL;
     this.baseUrl = config?.baseUrl ?? process.env.BIZMODEL_AI_BASE_URL;
-    this.timeoutMs = config?.timeoutMs ?? 30_000;
+    this.timeoutMs = resolveTimeoutMs(config?.timeoutMs);
   }
 
   isConfigured(): boolean {
@@ -107,7 +179,7 @@ export class ByokAiAdapter implements AiAdvisorPort {
             systemPrompt,
             userPrompt,
             controller.signal,
-            this.baseUrl || DEFAULT_OPENROUTER_URL,
+            this.baseUrl?.trim() || DEFAULT_OPENROUTER_URL,
           );
         case 'openai':
         default:
@@ -117,9 +189,20 @@ export class ByokAiAdapter implements AiAdvisorPort {
             systemPrompt,
             userPrompt,
             controller.signal,
-            this.baseUrl || DEFAULT_OPENAI_URL,
+            this.baseUrl?.trim() || DEFAULT_OPENAI_URL,
           );
       }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        throw new Error(
+          `${provider} request timed out after ${Math.round(this.timeoutMs / 1000)}s`,
+        );
+      }
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      throw new Error(sanitizeSecretError(rawMsg, this.apiKey));
     } finally {
       clearTimeout(timer);
     }
@@ -133,7 +216,7 @@ export class ByokAiAdapter implements AiAdvisorPort {
     signal: AbortSignal,
     baseUrl: string,
   ): Promise<AiAdvisorCompletion> {
-    const url = `${stripTrailingSlashes(baseUrl)}/chat/completions`;
+    const url = normalizeOpenAiCompatUrl(baseUrl);
     const res = await fetch(url, {
       method: 'POST',
       signal,
@@ -157,10 +240,15 @@ export class ByokAiAdapter implements AiAdvisorPort {
     }
 
     const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }> | null;
+          reasoning_content?: string | null;
+        };
+      }>;
       usage?: { total_tokens?: number };
     };
-    const content = json.choices?.[0]?.message?.content?.trim();
+    const content = extractOpenAiContent(json.choices?.[0]?.message);
     if (!content) {
       throw new Error(`${providerLabel} returned empty completion`);
     }
@@ -179,8 +267,7 @@ export class ByokAiAdapter implements AiAdvisorPort {
     userPrompt: string,
     signal: AbortSignal,
   ): Promise<AiAdvisorCompletion> {
-    const base = stripTrailingSlashes(this.baseUrl || DEFAULT_ANTHROPIC_URL);
-    const url = `${base}/messages`;
+    const url = normalizeAnthropicUrl(this.baseUrl?.trim() || DEFAULT_ANTHROPIC_URL);
     const res = await fetch(url, {
       method: 'POST',
       signal,

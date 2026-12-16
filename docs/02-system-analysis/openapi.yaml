@@ -899,6 +899,25 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/ai/test:
+    post:
+      tags: [Skills & AI]
+      summary: Test transient BYOK LLM connectivity and credentials
+      operationId: testAiConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiConnectionTestRequest"
+      responses:
+        "200":
+          description: Connectivity test outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiConnectionTestResponse"
+
   /api/v1/models/{id}/ai/advise:
     parameters:
       - name: id
@@ -1704,6 +1723,38 @@ components:
         baseUrl:
           type: string
 
+    AiConnectionTestRequest:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic, gemini, ollama, openai-compatible]
+        apiKey:
+          type: string
+        model:
+          type: string
+        baseUrl:
+          type: string
+
+    AiConnectionTestResponse:
+      type: object
+      required: [ok, provider, model, latencyMs]
+      properties:
+        ok:
+          type: boolean
+        provider:
+          type: string
+        model:
+          type: string
+        latencyMs:
+          type: integer
+        preview:
+          type: string
+        tokensUsed:
+          type: integer
+        error:
+          type: string
+
     AiAdvisoryResponse:
       type: object
       required: [modelId, mode, provider, model, offlineFallback, skillsApplied, content, keyHighlights, generatedAt]
@@ -1718,6 +1769,10 @@ components:
           type: string
         offlineFallback:
           type: boolean
+        fallbackReason:
+          type: string
+        tokensUsed:
+          type: integer
         skillsApplied:
           type: array
           items:

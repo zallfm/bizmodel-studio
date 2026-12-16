@@ -5,14 +5,29 @@
  */
 
 import { type ReactNode, useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, KeyRound, Play, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+  Play,
+  PlugZap,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   AiAdvisoryMode,
   AiAdvisoryResponse,
   ScenarioName,
   SkillDefinition,
 } from '../../../domain/types.js';
-import { api, type ByokProvider } from '../../api.js';
+import {
+  api,
+  type AiConnectionTestResponse,
+  type ByokProvider,
+} from '../../api.js';
 import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 const STORAGE_KEY = 'bizmodel:byok-llm';
@@ -38,7 +53,7 @@ const PROVIDER_DEFAULTS: Record<
   anthropic: {
     label: 'Anthropic Claude',
     model: 'claude-3-5-sonnet-latest',
-    baseUrl: 'https://api.anthropic.com',
+    baseUrl: 'https://api.anthropic.com/v1',
     needsKey: true,
     subtext: 'API key required • Claude 3.5 Sonnet',
   },
@@ -130,10 +145,24 @@ function renderInlineMarkdown(text: string): ReactNode[] {
   });
 }
 
+function isPipeTableRow(line: string): boolean {
+  return line.startsWith('|') && line.includes('|', 1);
+}
+
+function isPipeSeparatorRow(line: string): boolean {
+  return /^\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(line);
+}
+
+function parsePipeCells(line: string): string[] {
+  const trimmed = line.replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((c) => c.trim());
+}
+
 function renderFormattedMarkdown(content: string): ReactNode[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   let listItems: string[] = [];
+  let tableRows: string[] = [];
 
   const flushList = (keyPrefix: string) => {
     if (listItems.length === 0) return;
@@ -147,10 +176,69 @@ function renderFormattedMarkdown(content: string): ReactNode[] {
     listItems = [];
   };
 
+  const flushTable = (keyPrefix: string) => {
+    if (tableRows.length === 0) return;
+    const headerCells = parsePipeCells(tableRows[0] ?? '');
+    const bodyStart = tableRows[1] && isPipeSeparatorRow(tableRows[1]) ? 2 : 1;
+    const bodyRows = tableRows.slice(bodyStart).filter((r) => !isPipeSeparatorRow(r));
+    blocks.push(
+      <div key={keyPrefix} className="overflow-x-auto my-1.5 rounded border" style={{ borderColor: 'var(--border)' }}>
+        <table className="w-full text-[11px] border-collapse">
+          <thead>
+            <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border)' }}>
+              {headerCells.map((cell, i) => (
+                <th key={i} className="text-left px-2 py-1.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {renderInlineMarkdown(cell)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {bodyRows.map((row, rIdx) => (
+              <tr key={rIdx} className="border-t" style={{ borderColor: 'var(--border)' }}>
+                {parsePipeCells(row).map((cell, cIdx) => (
+                  <td key={cIdx} className="px-2 py-1 align-top">
+                    {renderInlineMarkdown(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>,
+    );
+    tableRows = [];
+  };
+
   lines.forEach((rawLine, idx) => {
     const line = rawLine.trim();
     if (!line) {
       flushList(`list-empty-${idx}`);
+      flushTable(`table-empty-${idx}`);
+      return;
+    }
+
+    if (isPipeTableRow(line)) {
+      flushList(`list-table-${idx}`);
+      tableRows.push(line);
+      return;
+    }
+
+    flushTable(`table-before-${idx}`);
+
+    if (/^-{3,}$/.test(line)) {
+      flushList(`list-hr-${idx}`);
+      blocks.push(<hr key={`hr-${idx}`} className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />);
+      return;
+    }
+
+    if (line.startsWith('#### ')) {
+      flushList(`list-h4-${idx}`);
+      blocks.push(
+        <h5 key={`h4-${idx}`} className="text-[11px] font-semibold uppercase tracking-wider pt-1.5" style={{ color: 'var(--text-muted)' }}>
+          {renderInlineMarkdown(line.slice(5))}
+        </h5>,
+      );
       return;
     }
 
@@ -199,6 +287,7 @@ function renderFormattedMarkdown(content: string): ReactNode[] {
   });
 
   flushList('list-end');
+  flushTable('table-end');
   return blocks;
 }
 
@@ -227,6 +316,8 @@ export function AiCfoDrawer({
     skills.filter((s) => s.enabled).map((s) => s.id),
   );
   const [running, setRunning] = useState(false);
+  const [testingConn, setTestingConn] = useState(false);
+  const [connTest, setConnTest] = useState<AiConnectionTestResponse | null>(null);
   const [response, setResponse] = useState<AiAdvisoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -249,6 +340,7 @@ export function AiCfoDrawer({
 
   const handleProviderChange = (nextProvider: ByokProvider) => {
     const def = PROVIDER_DEFAULTS[nextProvider];
+    setConnTest(null);
     setByok((prev) => ({
       ...prev,
       provider: nextProvider,
@@ -265,7 +357,32 @@ export function AiCfoDrawer({
       baseUrl: 'http://localhost:11434',
     };
     setByok(reset);
+    setConnTest(null);
     localStorage.removeItem(STORAGE_KEY);
+  };
+
+  const handleTestConnection = async () => {
+    setTestingConn(true);
+    setConnTest(null);
+    try {
+      const result = await api.testAiConnection({
+        provider: byok.provider,
+        apiKey: byok.apiKey.trim() || undefined,
+        model: byok.model.trim() || undefined,
+        baseUrl: byok.baseUrl.trim() || undefined,
+      });
+      setConnTest(result);
+    } catch (err) {
+      setConnTest({
+        ok: false,
+        provider: byok.provider,
+        model: byok.model,
+        latencyMs: 0,
+        error: err instanceof Error ? err.message : 'Connection test failed',
+      });
+    } finally {
+      setTestingConn(false);
+    }
   };
 
   const toggleSkill = (id: string) => {
@@ -393,7 +510,10 @@ export function AiCfoDrawer({
                     <input
                       type="text"
                       value={byok.model}
-                      onChange={(e) => setByok((p) => ({ ...p, model: e.target.value }))}
+                      onChange={(e) => {
+                        setConnTest(null);
+                        setByok((p) => ({ ...p, model: e.target.value }));
+                      }}
                       className="editorial-input font-mono-num w-full h-8 text-xs"
                     />
                   </label>
@@ -407,7 +527,10 @@ export function AiCfoDrawer({
                     <input
                       type="password"
                       value={byok.apiKey}
-                      onChange={(e) => setByok((p) => ({ ...p, apiKey: e.target.value }))}
+                      onChange={(e) => {
+                        setConnTest(null);
+                        setByok((p) => ({ ...p, apiKey: e.target.value }));
+                      }}
                       placeholder="sk-... / AIza..."
                       className="editorial-input font-mono-num w-full h-8 text-xs"
                     />
@@ -422,19 +545,59 @@ export function AiCfoDrawer({
                     <input
                       type="text"
                       value={byok.baseUrl}
-                      onChange={(e) => setByok((p) => ({ ...p, baseUrl: e.target.value }))}
-                      placeholder="http://localhost:11434"
+                      onChange={(e) => {
+                        setConnTest(null);
+                        setByok((p) => ({ ...p, baseUrl: e.target.value }));
+                      }}
+                      placeholder={byok.provider === 'ollama' ? 'http://localhost:11434' : 'https://api.example.com/v1'}
                       className="editorial-input font-mono-num w-full h-8 text-xs"
                     />
                   </label>
                 )}
 
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={handleTestConnection}
+                    disabled={testingConn || !hasRemoteCredentials}
+                    className="editorial-btn h-7 text-xs"
+                    style={{ color: 'var(--accent)', borderColor: 'var(--accent)' }}
+                  >
+                    <PlugZap className="w-3 h-3" />
+                    <span>{testingConn ? 'Testing...' : 'Test Connection'}</span>
+                  </button>
                   <button type="button" onClick={handleClearByok} className="editorial-btn h-7 text-xs" style={{ color: 'var(--crimson)' }}>
                     <Trash2 className="w-3 h-3" />
                     <span>Clear Credentials</span>
                   </button>
                 </div>
+
+                {connTest && (
+                  <div
+                    className="flex items-start gap-2 px-2.5 py-1.5 rounded border text-[11px]"
+                    style={
+                      connTest.ok
+                        ? { backgroundColor: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent)' }
+                        : { backgroundColor: 'var(--crimson-soft)', borderColor: 'var(--crimson)', color: 'var(--crimson)' }
+                    }
+                  >
+                    {connTest.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0">
+                      {connTest.ok ? (
+                        <span className="font-mono-num font-semibold">
+                          Connected • {connTest.model} • {connTest.latencyMs}ms
+                          {connTest.tokensUsed ? ` • ${connTest.tokensUsed} tok` : ''}
+                        </span>
+                      ) : (
+                        <span className="break-words">{connTest.error ?? 'Connection check failed'}</span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -545,6 +708,7 @@ export function AiCfoDrawer({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-mono-num font-semibold" style={{ color: 'var(--accent)' }}>
                   {response.provider} • {response.model}
+                  {response.tokensUsed !== undefined ? ` • ${response.tokensUsed} tok` : ''}
                 </span>
                 <span
                   className="px-2 py-0.5 rounded font-semibold"
@@ -557,6 +721,22 @@ export function AiCfoDrawer({
                   {response.offlineFallback ? 'Deterministic Offline Engine' : 'Live LLM Advisory'}
                 </span>
               </div>
+
+              {response.offlineFallback && response.fallbackReason && (
+                <div
+                  className="flex items-start gap-2 text-[11px] px-2.5 py-1.5 rounded border"
+                  style={{
+                    backgroundColor: 'var(--amber-soft)',
+                    borderColor: 'var(--amber)',
+                    color: 'var(--amber)',
+                  }}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span className="break-words">
+                    Live BYOK fell back to offline engine: {response.fallbackReason}
+                  </span>
+                </div>
+              )}
 
               {response.keyHighlights.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">

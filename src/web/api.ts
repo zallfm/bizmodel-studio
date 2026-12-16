@@ -110,6 +110,23 @@ export interface AiAdvisePayload {
   baseUrl?: string | undefined;
 }
 
+export interface AiConnectionTestPayload {
+  provider?: ByokProvider | undefined;
+  apiKey?: string | undefined;
+  model?: string | undefined;
+  baseUrl?: string | undefined;
+}
+
+export interface AiConnectionTestResponse {
+  ok: boolean;
+  provider: string;
+  model: string;
+  latencyMs: number;
+  preview?: string | undefined;
+  tokensUsed?: number | undefined;
+  error?: string | undefined;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -510,7 +527,15 @@ export const api = {
     );
   },
 
-  // 28. POST /api/v1/models/{id}/ai/advise
+  // 28. POST /api/v1/ai/test
+  testAiConnection(payload: AiConnectionTestPayload): Promise<AiConnectionTestResponse> {
+    return requestJson<AiConnectionTestResponse>('/api/v1/ai/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // 29. POST /api/v1/models/{id}/ai/advise
   runAiAdvisory(id: string, payload: AiAdvisePayload): Promise<AiAdvisoryResponse> {
     return requestJson<AiAdvisoryResponse>(
       `/api/v1/models/${encodeURIComponent(id)}/ai/advise`,

@@ -48,10 +48,11 @@ export function buildAiAdvisoryPrompt(
   ctx: AiModelContext,
   skills: readonly SkillDefinition[] = [],
 ): { systemPrompt: string; userPrompt: string } {
-  const skillsBlock = composeSkillsPromptBlock(skills, 6000);
+  const skillsBlock = composeSkillsPromptBlock(skills, 2400);
   const systemParts = [
     MODE_SYSTEM_ROLES[req.mode],
     'Ground every claim strictly in the provided quantitative financial metrics. Cite exact numbers and rule IDs.',
+    'Keep the response crisp and executive-ready (under 350 words) using concise Markdown headings and bullet points; focus directly on the highest-impact risks, numbers, and actions.',
   ];
   if (skillsBlock) {
     systemParts.push(skillsBlock);
