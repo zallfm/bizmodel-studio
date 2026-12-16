@@ -1,0 +1,322 @@
+/**
+ * Collapsible 290px Live Interactive Assumptions Inspector (Driver Rail).
+ * @author zallfm <16577717+zallfm@users.noreply.github.com>
+ */
+
+import { RotateCcw, Save } from 'lucide-react';
+import type { BusinessModel } from '../../domain/types.js';
+import { formatMoney } from '../utils/format.js';
+
+export interface DriverRailValues {
+  monthlyNewCustomers: number;
+  monthlyAcquisitionGrowthPct: number;
+  monthlyLogoChurnPct: number;
+  monthlyExpansionPct: number;
+  priceMultiplier: number;
+  cacPerCustomer: number;
+  startingCash: number;
+  discountRatePct: number;
+}
+
+export interface DriverRailProps {
+  model: BusinessModel;
+  values: DriverRailValues;
+  dirty: boolean;
+  saving: boolean;
+  evaluating: boolean;
+  onChange: (next: DriverRailValues) => void;
+  onSaveToYaml: () => void;
+  onReset: () => void;
+}
+
+interface DriverFieldProps {
+  id: string;
+  label: string;
+  hint: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  inputStep: '1' | 'any';
+  unit: string;
+  onChange: (val: number) => void;
+}
+
+function DriverField({
+  id,
+  label,
+  hint,
+  value,
+  min,
+  max,
+  step,
+  inputStep,
+  unit,
+  onChange,
+}: DriverFieldProps) {
+  const clampedSlider = Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+
+  return (
+    <div
+      className="pb-3 border-b last:border-b-0 last:pb-0"
+      style={{ borderColor: 'var(--border)' }}
+    >
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <label htmlFor={id} className="text-xs font-medium leading-tight">
+          {label}
+        </label>
+        <div className="flex items-center gap-1 shrink-0">
+          <input
+            id={id}
+            type="number"
+            step={inputStep}
+            value={Number.isFinite(value) ? value : 0}
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              if (Number.isFinite(parsed)) {
+                onChange(inputStep === '1' ? Math.round(parsed) : parsed);
+              }
+            }}
+            className="editorial-input font-mono-num text-right w-20 h-6 px-1.5 text-xs"
+          />
+          <span
+            className="text-[11px] font-mono-num w-8"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {unit}
+          </span>
+        </div>
+      </div>
+      <input
+        type="range"
+        aria-label={`${label} slider`}
+        min={min}
+        max={max}
+        step={step}
+        value={clampedSlider}
+        onChange={(e) => {
+          const parsed = Number(e.target.value);
+          if (Number.isFinite(parsed)) {
+            onChange(inputStep === '1' ? Math.round(parsed) : parsed);
+          }
+        }}
+        className="editorial-slider"
+      />
+      <div
+        className="flex items-center justify-between text-[10px] mt-0.5"
+        style={{ color: 'var(--text-faint)' }}
+      >
+        <span>{hint}</span>
+        <span className="font-mono-num">
+          {min}..{max}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function extractDriverValues(model: BusinessModel): DriverRailValues {
+  return {
+    monthlyNewCustomers: Math.round(model.financials.monthlyNewCustomers),
+    monthlyAcquisitionGrowthPct: model.financials.monthlyCustomerGrowthRatePct,
+    monthlyLogoChurnPct: model.financials.monthlyLogoChurnRatePct,
+    monthlyExpansionPct: model.financials.monthlyExpansionRatePct,
+    priceMultiplier: model.pricing.priceMultiplier ?? 1,
+    cacPerCustomer: model.financials.cac,
+    startingCash: model.financials.initialCash,
+    discountRatePct: model.financials.waccPct,
+  };
+}
+
+export function DriverRail({
+  model,
+  values,
+  dirty,
+  saving,
+  evaluating,
+  onChange,
+  onSaveToYaml,
+  onReset,
+}: DriverRailProps) {
+  const cur = model.metadata.currency;
+  const maxCashSlider = Math.max(5_000_000, Math.ceil((model.financials.initialCash * 2) / 500_000) * 500_000);
+  const maxCustSlider = Math.max(250, Math.ceil((model.financials.monthlyNewCustomers * 2.5) / 50) * 50);
+  const maxCacSlider = Math.max(5_000, Math.ceil((model.financials.cac * 2.5) / 500) * 500);
+
+  const patch = (key: keyof DriverRailValues, val: number) => {
+    onChange({ ...values, [key]: val });
+  };
+
+  return (
+    <aside
+      aria-label="Live Assumptions Inspector"
+      className="w-[290px] shrink-0 border-r flex flex-col h-full overflow-hidden"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border)',
+      }}
+    >
+      {/* Header */}
+      <div
+        className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+        style={{ borderColor: 'var(--border)' }}
+      >
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Assumptions Inspector
+          </div>
+          <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+            {evaluating ? 'Recomputing 36-mo engine...' : 'Live 150ms debounced eval'}
+          </div>
+        </div>
+        {dirty && (
+          <span
+            className="text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--amber-soft)',
+              color: 'var(--amber)',
+            }}
+          >
+            Unsaved Changes
+          </span>
+        )}
+      </div>
+
+      {/* Scrollable Sliders */}
+      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
+        <DriverField
+          id="driver-new-customers"
+          label="New Customers / Mo"
+          hint="Base acquisition volume"
+          value={values.monthlyNewCustomers}
+          min={0}
+          max={maxCustSlider}
+          step={1}
+          inputStep="1"
+          unit="/mo"
+          onChange={(v) => patch('monthlyNewCustomers', Math.max(0, v))}
+        />
+
+        <DriverField
+          id="driver-acq-growth"
+          label="Acquisition Growth"
+          hint="MoM compounding rate"
+          value={values.monthlyAcquisitionGrowthPct}
+          min={-10}
+          max={25}
+          step={0.25}
+          inputStep="any"
+          unit="%/mo"
+          onChange={(v) => patch('monthlyAcquisitionGrowthPct', v)}
+        />
+
+        <DriverField
+          id="driver-logo-churn"
+          label="Monthly Logo Churn"
+          hint="Logo attrition rate"
+          value={values.monthlyLogoChurnPct}
+          min={0}
+          max={15}
+          step={0.1}
+          inputStep="any"
+          unit="%/mo"
+          onChange={(v) => patch('monthlyLogoChurnPct', Math.max(0, v))}
+        />
+
+        <DriverField
+          id="driver-expansion"
+          label="Monthly Expansion"
+          hint="Seat / usage upsell"
+          value={values.monthlyExpansionPct}
+          min={0}
+          max={12}
+          step={0.1}
+          inputStep="any"
+          unit="%/mo"
+          onChange={(v) => patch('monthlyExpansionPct', Math.max(0, v))}
+        />
+
+        <DriverField
+          id="driver-price-mult"
+          label="Price Multiplier"
+          hint="Scales all tier prices"
+          value={values.priceMultiplier}
+          min={0.5}
+          max={2.0}
+          step={0.05}
+          inputStep="any"
+          unit="x"
+          onChange={(v) => patch('priceMultiplier', Math.max(0.1, v))}
+        />
+
+        <DriverField
+          id="driver-cac"
+          label="CAC per Customer"
+          hint={`Blended acquisition cost (${cur})`}
+          value={values.cacPerCustomer}
+          min={0}
+          max={maxCacSlider}
+          step={25}
+          inputStep="any"
+          unit={cur}
+          onChange={(v) => patch('cacPerCustomer', Math.max(0, v))}
+        />
+
+        <DriverField
+          id="driver-starting-cash"
+          label="Starting Cash"
+          hint={`Opening balance (${formatMoney(values.startingCash, cur)})`}
+          value={values.startingCash}
+          min={0}
+          max={maxCashSlider}
+          step={25000}
+          inputStep="any"
+          unit={cur}
+          onChange={(v) => patch('startingCash', Math.max(0, v))}
+        />
+
+        <DriverField
+          id="driver-discount-rate"
+          label="Discount Rate (WACC)"
+          hint="Capital hurdle & DCF rate"
+          value={values.discountRatePct}
+          min={1}
+          max={35}
+          step={0.5}
+          inputStep="any"
+          unit="%"
+          onChange={(v) => patch('discountRatePct', Math.max(0, v))}
+        />
+      </div>
+
+      {/* Footer Actions */}
+      <div
+        className="p-3 border-t flex items-center gap-2 shrink-0"
+        style={{
+          borderColor: 'var(--border)',
+          backgroundColor: 'var(--bg-subtle)',
+        }}
+      >
+        <button
+          type="button"
+          onClick={onSaveToYaml}
+          disabled={!dirty || saving}
+          className="editorial-btn editorial-btn-primary flex-1 h-8 text-xs"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saving ? 'Saving...' : 'Save to YAML'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={!dirty || saving}
+          className="editorial-btn h-8 px-2.5 text-xs"
+          title="Reset unsaved driver overrides"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset</span>
+        </button>
+      </div>
+    </aside>
+  );
+}
