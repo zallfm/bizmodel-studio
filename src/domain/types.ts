@@ -101,13 +101,58 @@ export interface HeadcountConfig {
   roles: HeadcountRole[];
 }
 
+export type FundraisingInstrument =
+  | 'priced'
+  | 'safe_post_money'
+  | 'safe_pre_money'
+  | 'equity'
+  | 'safe';
+
+export type OptionPoolBasis = 'pre_money' | 'post_money';
+
 export interface FundraisingRound {
   id: string;
   name: string;
   month: number;
   amount: number;
   preMoneyValuation: number;
-  instrument?: 'equity' | 'safe' | undefined;
+  instrument?: FundraisingInstrument | undefined;
+  valuationCap?: number | undefined;
+  discountPct?: number | undefined;
+  optionPoolRefreshPct?: number | undefined;
+  optionPoolBasis?: OptionPoolBasis | undefined;
+}
+
+export interface CapTableStakeholderRow {
+  stakeholder: string;
+  category: 'founders' | 'option_pool' | 'safe_holders' | 'investors';
+  ownershipPct: number;
+  impliedValue: number;
+}
+
+export interface CapTableRoundSnapshot {
+  roundId: string;
+  name: string;
+  month: number;
+  instrument: 'founding' | 'priced' | 'safe_post_money' | 'safe_pre_money';
+  amount: number;
+  effectiveValuation: number;
+  postMoneyValuation: number;
+  foundersPct: number;
+  optionPoolPct: number;
+  safeHoldersPct: number;
+  investorsPct: number;
+  roundDilutionPct: number;
+  cumulativeFounderDilutionPct: number;
+}
+
+export interface CapTableWaterfallResult {
+  modelId: string;
+  initialOptionPoolPct: number;
+  snapshots: CapTableRoundSnapshot[];
+  finalBreakdown: CapTableStakeholderRow[];
+  totalFounderDilutionPct: number;
+  totalRaised: number;
 }
 
 export interface ScenarioMultipliers {
@@ -254,6 +299,9 @@ export interface DriverOverrides {
   cogsPctOfRevenue?: number | undefined;
   fixedMonthlyOpex?: number | undefined;
   annualBillingSharePct?: number | undefined;
+  initialCash?: number | undefined;
+  discountRatePct?: number | undefined;
+  blendActuals?: boolean | undefined;
 }
 
 export interface CohortRetentionRow {
@@ -354,6 +402,8 @@ export interface ProjectionResult {
   peakHeadcount: number;
   endingCash: number;
   endingDeferredRevenue: number;
+  actualsBlendedMonths: number;
+  trailingMonthlyBurn: number;
 }
 
 export interface ScenarioComparison {
@@ -367,6 +417,8 @@ export interface TierPricingBreakdown {
   name: string;
   baseMonthlyPrice: number;
   effectiveMonthlyPrice: number;
+  annualMonthlyEquivalent: number;
+  cogsPerUserMonthly: number;
   customerMixPct: number;
   weightedArpaContribution: number;
   estimatedGrossMarginPct: number;
@@ -395,6 +447,8 @@ export interface VanWestendorpResult {
 export interface PricingAnalysisResult {
   priceMultiplier: number;
   blendedArpa: number;
+  blendedCogsPerCustomer: number;
+  blendedAnnualMonthlyEquivArpa: number;
   tierMixTotalPct: number;
   isMixValid: boolean;
   tierBreakdown: TierPricingBreakdown[];
@@ -422,6 +476,16 @@ export interface HistogramBin {
   frequencyPct: number;
 }
 
+export interface MonthlyMonteCarloFanPoint {
+  month: number;
+  arrP10: number;
+  arrP50: number;
+  arrP90: number;
+  cashP10: number;
+  cashP50: number;
+  cashP90: number;
+}
+
 export interface MonteCarloResult {
   iterations: number;
   seed: number;
@@ -434,6 +498,7 @@ export interface MonteCarloResult {
   breakEvenProbabilityPct: number;
   arrHistogram: HistogramBin[];
   cashHistogram: HistogramBin[];
+  monthlyFan: MonthlyMonteCarloFanPoint[];
 }
 
 export type TornadoDriverKey =

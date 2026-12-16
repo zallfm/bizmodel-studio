@@ -10,6 +10,7 @@ export * from './prng.js';
 export * from './financial-math.js';
 export * from './cohort-engine.js';
 export * from './headcount-engine.js';
+export * from './cap-table-engine.js';
 export * from './pricing-engine.js';
 export * from './projection-engine.js';
 export * from './simulation-engine.js';
