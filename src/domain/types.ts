@@ -1,0 +1,661 @@
+/**
+ * Canonical Domain Types & DTOs for bizmodel-studio.
+ * Zero external dependencies — pure TypeScript only.
+ * @author zallfm <16577717+zallfm@users.noreply.github.com>
+ */
+
+export type ScenarioName = 'bear' | 'base' | 'bull';
+
+export type Department = 'R&D' | 'S&M' | 'G&A' | 'COGS';
+
+export type PivotType =
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'customer-segment'
+  | 'customer-need'
+  | 'platform'
+  | 'business-architecture'
+  | 'value-capture'
+  | 'engine-of-growth'
+  | 'channel'
+  | 'technology';
+
+export type EngineOfGrowth = 'sticky' | 'viral' | 'paid';
+
+export type ModelStage = 'idea' | 'pre-seed' | 'seed' | 'series-a' | 'series-b' | 'growth';
+
+export interface ModelMetadata {
+  id: string;
+  name: string;
+  description: string;
+  industry: string;
+  currency: string;
+  stage: ModelStage;
+  createdAt: string;
+  updatedAt: string;
+  tags?: string[] | undefined;
+}
+
+export interface FinancialsConfig {
+  horizonMonths: number;
+  initialCash: number;
+  initialCustomers: number;
+  monthlyNewCustomers: number;
+  monthlyCustomerGrowthRatePct: number;
+  monthlyLogoChurnRatePct: number;
+  monthlyExpansionRatePct: number;
+  monthlyContractionRatePct: number;
+  cac: number;
+  cogsPctOfRevenue: number;
+  variableCostPerCustomer?: number | undefined;
+  fixedMonthlyOpex: number;
+  rdOpexMonthly?: number | undefined;
+  smOpexMonthly?: number | undefined;
+  gaOpexMonthly?: number | undefined;
+  annualBillingSharePct: number;
+  annualDiscountPct?: number | undefined;
+  taxRatePct?: number | undefined;
+  waccPct: number;
+}
+
+export interface PricingTier {
+  id: string;
+  name: string;
+  monthlyPrice: number;
+  annualMonthlyEquivalent?: number | undefined;
+  customerMixPct: number;
+  cogsPerUserMonthly?: number | undefined;
+  expansionEligible?: boolean | undefined;
+  features?: string[] | undefined;
+}
+
+export interface VanWestendorpPoint {
+  respondentId?: string | undefined;
+  tooCheap: number;
+  cheap: number;
+  expensive: number;
+  tooExpensive: number;
+}
+
+export interface PricingConfig {
+  tiers: PricingTier[];
+  priceMultiplier?: number | undefined;
+  vanWestendorpSurvey: VanWestendorpPoint[];
+}
+
+export interface HeadcountRole {
+  id: string;
+  title: string;
+  department: Department;
+  baseAnnualSalary: number;
+  startMonth: number;
+  baseCount: number;
+  triggerMetric?: 'mrr' | 'customers' | undefined;
+  triggerStep?: number | undefined;
+  maxCount?: number | undefined;
+}
+
+export interface HeadcountConfig {
+  fullyLoadedMultiplier: number;
+  annualRaisePct: number;
+  roles: HeadcountRole[];
+}
+
+export interface FundraisingRound {
+  id: string;
+  name: string;
+  month: number;
+  amount: number;
+  preMoneyValuation: number;
+  instrument?: 'equity' | 'safe' | undefined;
+}
+
+export interface ScenarioMultipliers {
+  newCustomersMultiplier: number;
+  churnMultiplier: number;
+  expansionMultiplier: number;
+  priceMultiplier: number;
+  cacMultiplier: number;
+  opexMultiplier: number;
+}
+
+export type DistributionSpec =
+  | {
+      type: 'triangular';
+      min: number;
+      mode: number;
+      max: number;
+    }
+  | {
+      type: 'normal';
+      mean: number;
+      stdDev: number;
+      min?: number | undefined;
+      max?: number | undefined;
+    }
+  | {
+      type: 'lognormal';
+      mu: number;
+      sigma: number;
+      min?: number | undefined;
+      max?: number | undefined;
+    };
+
+export interface UncertaintyConfig {
+  monthlyNewCustomers?: DistributionSpec | undefined;
+  monthlyCustomerGrowthRatePct?: DistributionSpec | undefined;
+  monthlyLogoChurnRatePct?: DistributionSpec | undefined;
+  monthlyExpansionRatePct?: DistributionSpec | undefined;
+  priceMultiplier?: DistributionSpec | undefined;
+  cac?: DistributionSpec | undefined;
+  cogsPctOfRevenue?: DistributionSpec | undefined;
+}
+
+export interface BusinessCaseConfig {
+  name: string;
+  horizonYears: number;
+  discountRatePct: number;
+  initialInvestment: number;
+  annualOperatingCost: number;
+  annualBenefit: number;
+  annualBenefitGrowthPct: number;
+  annualCostGrowthPct: number;
+  bearMultiplier?: number | undefined;
+  bullMultiplier?: number | undefined;
+  oneTimeResidualValue?: number | undefined;
+  hurdleIrrPct?: number | undefined;
+  maxPaybackYears?: number | undefined;
+}
+
+export type AssumptionCategory =
+  | 'desirability'
+  | 'viability'
+  | 'feasibility'
+  | 'channel'
+  | 'pricing';
+
+export type ValidationLevel = 1 | 2 | 3 | 4 | 5;
+
+export interface LeapOfFaithAssumption {
+  id: string;
+  title: string;
+  category: AssumptionCategory;
+  statement: string;
+  impact: number;
+  uncertainty: number;
+  validationLevel: ValidationLevel;
+  linkedDriver?: string | undefined;
+  pivotTrigger?: string | undefined;
+  recommendedPivotType?: PivotType | undefined;
+}
+
+export type ExperimentStatus = 'planned' | 'running' | 'validated' | 'invalidated';
+
+export interface ExperimentRecord {
+  id: string;
+  assumptionId: string;
+  name: string;
+  hypothesis: string;
+  metricName: string;
+  baselineValue: number;
+  targetValue: number;
+  actualValue?: number | undefined;
+  sampleSize: number;
+  status: ExperimentStatus;
+  learningNote?: string | undefined;
+  decision?: 'persevere' | 'pivot' | 'iterate' | undefined;
+}
+
+export interface LeanAccountingConfig {
+  northStarMetricName: string;
+  northStarTarget: number;
+  valueHypothesis: string;
+  growthHypothesis: string;
+  engineOfGrowth: EngineOfGrowth;
+  assumptions: LeapOfFaithAssumption[];
+  experiments: ExperimentRecord[];
+}
+
+export interface MonthlyActual {
+  month: number;
+  period?: string | undefined;
+  newCustomers: number;
+  churnedCustomers: number;
+  endingCustomers: number;
+  mrr: number;
+  revenue: number;
+  cogs: number;
+  opex: number;
+  endingCash: number;
+}
+
+export interface BusinessModel {
+  schemaVersion: '1.0';
+  metadata: ModelMetadata;
+  financials: FinancialsConfig;
+  pricing: PricingConfig;
+  headcount: HeadcountConfig;
+  fundraising: FundraisingRound[];
+  scenarios: Record<ScenarioName, ScenarioMultipliers>;
+  uncertainties: UncertaintyConfig;
+  businessCase: BusinessCaseConfig;
+  leanAccounting: LeanAccountingConfig;
+  actuals?: MonthlyActual[] | undefined;
+}
+
+export interface DriverOverrides {
+  monthlyNewCustomers?: number | undefined;
+  monthlyCustomerGrowthRatePct?: number | undefined;
+  monthlyLogoChurnRatePct?: number | undefined;
+  monthlyExpansionRatePct?: number | undefined;
+  monthlyContractionRatePct?: number | undefined;
+  priceMultiplier?: number | undefined;
+  cac?: number | undefined;
+  cogsPctOfRevenue?: number | undefined;
+  fixedMonthlyOpex?: number | undefined;
+  annualBillingSharePct?: number | undefined;
+}
+
+export interface CohortRetentionRow {
+  cohortMonth: number;
+  initialCustomers: number;
+  initialMrr: number;
+  retentionPcts: (number | null)[];
+}
+
+export interface CohortRow {
+  month: number;
+  beginningCustomers: number;
+  newCustomers: number;
+  churnedCustomers: number;
+  endingCustomers: number;
+  beginningMrr: number;
+  newMrr: number;
+  expansionMrr: number;
+  contractionMrr: number;
+  churnedMrr: number;
+  endingMrr: number;
+  endingArr: number;
+  grrPct: number;
+  nrrPct: number;
+  annualizedGrrPct: number;
+  annualizedNrrPct: number;
+  cashCollected: number;
+  recognizedRevenue: number;
+  deferredRevenueDelta: number;
+  endingDeferredRevenue: number;
+}
+
+export interface MonthlyFinancialRow {
+  month: number;
+  customers: number;
+  newCustomers: number;
+  churnedCustomers: number;
+  mrr: number;
+  arr: number;
+  revenue: number;
+  cashCollected: number;
+  deferredRevenueDelta: number;
+  endingDeferredRevenue: number;
+  cogs: number;
+  grossProfit: number;
+  grossMarginPct: number;
+  rdOpex: number;
+  smOpex: number;
+  gaOpex: number;
+  totalOpex: number;
+  payrollCost: number;
+  payrollByDept: Record<Department, number>;
+  headcount: number;
+  headcountByDept: Record<Department, number>;
+  ebitda: number;
+  taxes: number;
+  netIncome: number;
+  operatingCashFlow: number;
+  fundraisingInflow: number;
+  beginningCash: number;
+  netCashFlow: number;
+  endingCash: number;
+}
+
+export interface SaasBoardMetrics {
+  endingArr: number;
+  endingMrr: number;
+  endingCustomers: number;
+  blendedArpa: number;
+  grossMarginPct: number;
+  ltv: number;
+  cac: number;
+  ltvToCac: number;
+  cacPaybackMonths: number;
+  nrrPct: number;
+  grrPct: number;
+  ruleOf40: number;
+  burnMultiple: number;
+  magicNumber: number;
+  totalEquityDilutionPct: number;
+  netBurnMonthly: number;
+}
+
+export interface ProjectionResult {
+  modelId: string;
+  scenario: ScenarioName;
+  horizonMonths: number;
+  monthlyRows: MonthlyFinancialRow[];
+  cohortRows: CohortRow[];
+  retentionMatrix: CohortRetentionRow[];
+  metrics: SaasBoardMetrics;
+  cashOutMonth: number | null;
+  runwayMonths: number | null;
+  breakEvenMonth: number | null;
+  totalRevenue: number;
+  totalCashCollected: number;
+  totalFundraising: number;
+  peakHeadcount: number;
+  endingCash: number;
+  endingDeferredRevenue: number;
+}
+
+export interface ScenarioComparison {
+  bear: ProjectionResult;
+  base: ProjectionResult;
+  bull: ProjectionResult;
+}
+
+export interface TierPricingBreakdown {
+  id: string;
+  name: string;
+  baseMonthlyPrice: number;
+  effectiveMonthlyPrice: number;
+  customerMixPct: number;
+  weightedArpaContribution: number;
+  estimatedGrossMarginPct: number;
+}
+
+export interface VanWestendorpCurvePoint {
+  price: number;
+  tooCheapPct: number;
+  cheapPct: number;
+  notCheapPct: number;
+  expensivePct: number;
+  notExpensivePct: number;
+  tooExpensivePct: number;
+}
+
+export interface VanWestendorpResult {
+  sampleSize: number;
+  pmc: number;
+  opp: number;
+  ipp: number;
+  pme: number;
+  acceptableRange: [number, number];
+  curvePoints: VanWestendorpCurvePoint[];
+}
+
+export interface PricingAnalysisResult {
+  priceMultiplier: number;
+  blendedArpa: number;
+  tierMixTotalPct: number;
+  isMixValid: boolean;
+  tierBreakdown: TierPricingBreakdown[];
+  vanWestendorp: VanWestendorpResult | null;
+  pricePositionStatus: 'underpriced' | 'optimal' | 'overpriced' | 'no-survey';
+  recommendedMonthlyPrice: number | null;
+}
+
+export interface PercentileSummary {
+  min: number;
+  p10: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p90: number;
+  max: number;
+  mean: number;
+  stdDev: number;
+}
+
+export interface HistogramBin {
+  start: number;
+  end: number;
+  count: number;
+  frequencyPct: number;
+}
+
+export interface MonteCarloResult {
+  iterations: number;
+  seed: number;
+  scenario: ScenarioName;
+  endingArr: PercentileSummary;
+  endingCash: PercentileSummary;
+  ltvToCac: PercentileSummary;
+  runwayMonths: PercentileSummary;
+  cashOutProbabilityPct: number;
+  breakEvenProbabilityPct: number;
+  arrHistogram: HistogramBin[];
+  cashHistogram: HistogramBin[];
+}
+
+export type TornadoDriverKey =
+  | 'monthlyNewCustomers'
+  | 'monthlyCustomerGrowthRatePct'
+  | 'monthlyLogoChurnRatePct'
+  | 'monthlyExpansionRatePct'
+  | 'priceMultiplier'
+  | 'cac'
+  | 'cogsPctOfRevenue';
+
+export type SensitivityTargetMetric = 'endingArr' | 'endingCash' | 'ltvToCac' | 'breakEvenMonth';
+
+export interface TornadoItem {
+  driver: TornadoDriverKey;
+  label: string;
+  baseDriverValue: number;
+  lowDriverValue: number;
+  highDriverValue: number;
+  baseOutput: number;
+  lowOutput: number;
+  highOutput: number;
+  absSwing: number;
+}
+
+export interface SensitivityMatrixResult {
+  rowDriver: TornadoDriverKey;
+  colDriver: TornadoDriverKey;
+  targetMetric: SensitivityTargetMetric;
+  rowValues: number[];
+  colValues: number[];
+  matrix: (number | null)[][];
+}
+
+export type GoalSeekTargetMetric = 'endingArr' | 'endingCash' | 'ltvToCac' | 'breakEvenMonth';
+
+export interface GoalSeekResult {
+  driver: TornadoDriverKey;
+  targetMetric: GoalSeekTargetMetric;
+  targetValue: number;
+  solvedDriverValue: number;
+  achievedValue: number;
+  errorPct: number;
+  iterations: number;
+  converged: boolean;
+}
+
+export interface BusinessCaseYearlyFlow {
+  year: number;
+  benefit: number;
+  cost: number;
+  netFlow: number;
+  cumulativeFlow: number;
+  discountedFlow: number;
+  cumulativeDiscountedFlow: number;
+}
+
+export interface BusinessCaseScenarioSummary {
+  scenario: ScenarioName;
+  npv: number;
+  irrPct: number | null;
+  simplePaybackYears: number | null;
+  discountedPaybackYears: number | null;
+  profitabilityIndex: number;
+  roiPct: number;
+  totalNetBenefit: number;
+  yearlyFlows: BusinessCaseYearlyFlow[];
+}
+
+export type BusinessCaseDecision = 'APPROVE' | 'REVIEW' | 'REJECT';
+
+export interface BusinessCaseResult {
+  name: string;
+  horizonYears: number;
+  discountRatePct: number;
+  initialInvestment: number;
+  bear: BusinessCaseScenarioSummary;
+  base: BusinessCaseScenarioSummary;
+  bull: BusinessCaseScenarioSummary;
+  decision: BusinessCaseDecision;
+  rationale: string[];
+}
+
+export interface ScoredAssumption extends LeapOfFaithAssumption {
+  riskScore: number;
+  isHighRiskUnvalidated: boolean;
+  tornadoRank: number | null;
+  tornadoAbsSwing: number | null;
+}
+
+export interface ValidationLadderDistribution {
+  level1: number;
+  level2: number;
+  level3: number;
+  level4: number;
+  level5: number;
+  averageLevel: number;
+}
+
+export interface ExperimentSummary {
+  total: number;
+  planned: number;
+  running: number;
+  validated: number;
+  invalidated: number;
+  validatedRatePct: number;
+  averageTargetAttainmentPct: number | null;
+}
+
+export type PivotDecision = 'PERSEVERE' | 'TUNE_ENGINE' | 'PIVOT_RECOMMENDED';
+
+export interface PivotOrPersevereRecommendation {
+  decision: PivotDecision;
+  confidenceScore: number;
+  recommendedPivots: PivotType[];
+  reasons: string[];
+  nextActions: string[];
+}
+
+export interface LeanAccountingResult {
+  northStarMetricName: string;
+  northStarTarget: number;
+  engineOfGrowth: EngineOfGrowth;
+  scoredAssumptions: ScoredAssumption[];
+  topRisks: ScoredAssumption[];
+  validationLadder: ValidationLadderDistribution;
+  experimentSummary: ExperimentSummary;
+  pivotRecommendation: PivotOrPersevereRecommendation;
+}
+
+export type LintSeverity = 'error' | 'warning' | 'info';
+
+export type LintGrade = 'A' | 'B' | 'C' | 'D' | 'F';
+
+export type LintStatus = 'INVESTOR_READY' | 'NEEDS_REVISION' | 'HIGH_RISK';
+
+export interface LintRuleResult {
+  ruleId: string;
+  title: string;
+  severity: LintSeverity;
+  passed: boolean;
+  message: string;
+  recommendation: string;
+  metricValue?: number | undefined;
+  threshold?: number | undefined;
+}
+
+export interface ModelLintReport {
+  modelId: string;
+  score: number;
+  grade: LintGrade;
+  status: LintStatus;
+  passedCount: number;
+  failedCount: number;
+  findings: LintRuleResult[];
+  rules: LintRuleResult[];
+  summary: string;
+}
+
+export interface ActualsVarianceMetric {
+  planned: number;
+  actual: number;
+  variance: number;
+  variancePct: number;
+  favorable: boolean;
+}
+
+export interface ActualsVarianceRow {
+  month: number;
+  period: string;
+  mrr: ActualsVarianceMetric;
+  revenue: ActualsVarianceMetric;
+  endingCustomers: ActualsVarianceMetric;
+  cogs: ActualsVarianceMetric;
+  opex: ActualsVarianceMetric;
+  endingCash: ActualsVarianceMetric;
+}
+
+export interface ActualsVarianceReport {
+  modelId: string;
+  monthsCompared: number;
+  totalPlannedRevenue: number;
+  totalActualRevenue: number;
+  totalRevenueVariance: number;
+  totalRevenueVariancePct: number;
+  latestMrrVariancePct: number;
+  latestCashVariance: number;
+  rows: ActualsVarianceRow[];
+}
+
+export interface SkillDefinition {
+  id: string;
+  name: string;
+  description: string;
+  role: string;
+  version: string;
+  author: string;
+  tags: string[];
+  enabled: boolean;
+  priority: number;
+  instructions: string;
+}
+
+export type AiAdvisoryMode = 'vc-red-team' | 'pricing-advisor' | 'board-memo' | 'pivot-advisor';
+
+export interface AiAdvisoryRequest {
+  modelId: string;
+  mode: AiAdvisoryMode;
+  question?: string | undefined;
+  scenario?: ScenarioName | undefined;
+  skillIds?: string[] | undefined;
+  offlineOnly?: boolean | undefined;
+}
+
+export interface AiAdvisoryResponse {
+  modelId: string;
+  mode: AiAdvisoryMode;
+  provider: string;
+  model: string;
+  offlineFallback: boolean;
+  skillsApplied: string[];
+  content: string;
+  keyHighlights: string[];
+  generatedAt: string;
+}
