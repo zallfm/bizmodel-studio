@@ -1,5 +1,5 @@
 /**
- * Deterministic 18-Rule Financial Model Linter (FM01..FM18).
+ * Deterministic 22-Rule Financial Model Linter (FM01..FM22).
  * Zero external dependencies — pure TypeScript only.
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
@@ -63,7 +63,7 @@ function makeRule(
 }
 
 /**
- * Evaluates all 18 deterministic financial, pricing, business-case, risk, and lean rules (FM01..FM18).
+ * Evaluates all 22 deterministic financial, pricing, business-case, risk, lean, and 3-statement credit rules (FM01..FM22).
  */
 export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelLintReport {
   const effectiveModel = opts?.overrides ? applyDriverOverrides(model, opts.overrides) : model;
@@ -408,6 +408,82 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
       'Improve capital efficiency or raise at higher pre-money milestones to limit dilution.',
       m.totalEquityDilutionPct,
       45,
+    ),
+  );
+
+  const cm = projection.corporateMetrics;
+
+  // FM19: Balance Sheet Integrity (max variance <= 0.01)
+  const fm19Pass = cm.maxBalanceSheetVariance <= 0.01;
+  rules.push(
+    makeRule(
+      'FM19',
+      'Balance Sheet Integrity (Assets = Liabilities + Equity)',
+      'error',
+      fm19Pass,
+      fm19Pass
+        ? `All ${projection.horizonMonths} monthly balance sheets balance within 0.01 (max variance: ${cm.maxBalanceSheetVariance}).`
+        : `Balance sheet out of balance by max variance ${cm.maxBalanceSheetVariance} (exceeds 0.01 tolerance).`,
+      'Ensure double-entry Cash Flow, Working Capital, PP&E, Debt, and DTA roll-forwards reconcile cleanly.',
+      cm.maxBalanceSheetVariance,
+      0.01,
+    ),
+  );
+
+  // FM20: Debt Service Coverage Ratio >= 1.25x (passes if dscr === null)
+  const fm20Pass = cm.dscr === null || cm.dscr >= 1.25;
+  rules.push(
+    makeRule(
+      'FM20',
+      'Debt Service Coverage Ratio (DSCR >= 1.25x)',
+      'warning',
+      fm20Pass,
+      cm.dscr === null
+        ? 'No scheduled LTM debt service (DSCR check passed).'
+        : fm20Pass
+          ? `LTM DSCR is ${cm.dscr}x (>= 1.25x covenant threshold).`
+          : `LTM DSCR is ${cm.dscr}x (below 1.25x lender covenant threshold).`,
+      'Increase operating EBITDA, lengthen debt amortization tenor, or reduce leverage.',
+      cm.dscr ?? undefined,
+      1.25,
+    ),
+  );
+
+  // FM21: Interest Coverage Ratio >= 2.0x (passes if interestCoverage === null)
+  const fm21Pass = cm.interestCoverage === null || cm.interestCoverage >= 2.0;
+  rules.push(
+    makeRule(
+      'FM21',
+      'Interest Coverage Ratio (EBIT / Interest >= 2.0x)',
+      'warning',
+      fm21Pass,
+      cm.interestCoverage === null
+        ? 'No LTM interest expense (Interest Coverage check passed).'
+        : fm21Pass
+          ? `LTM Interest Coverage is ${cm.interestCoverage}x (>= 2.0x benchmark).`
+          : `LTM Interest Coverage is ${cm.interestCoverage}x (below 2.0x benchmark).`,
+      'Improve operating EBIT margin or refinance high-coupon debt facilities.',
+      cm.interestCoverage ?? undefined,
+      2.0,
+    ),
+  );
+
+  // FM22: Current Ratio >= 1.0x (passes if currentRatio === null)
+  const fm22Pass = cm.currentRatio === null || cm.currentRatio >= 1.0;
+  rules.push(
+    makeRule(
+      'FM22',
+      'Current Ratio (Current Assets / Current Liabilities >= 1.0x)',
+      'warning',
+      fm22Pass,
+      cm.currentRatio === null
+        ? 'Zero ending current liabilities (Current Ratio check passed).'
+        : fm22Pass
+          ? `Ending Current Ratio is ${cm.currentRatio}x (>= 1.0x liquidity floor).`
+          : `Ending Current Ratio is ${cm.currentRatio}x (below 1.0x working capital liquidity floor).`,
+      'Increase cash buffer, reduce short-term debt reliance, or optimize working capital terms.',
+      cm.currentRatio ?? undefined,
+      1.0,
     ),
   );
 

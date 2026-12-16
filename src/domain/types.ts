@@ -274,6 +274,65 @@ export interface MonthlyActual {
   endingCash: number;
 }
 
+export interface WorkingCapitalConfig {
+  dsoDays: number;
+  dioDays: number;
+  dpoDays: number;
+  openingAr?: number | undefined;
+  openingInventory?: number | undefined;
+  openingAp?: number | undefined;
+}
+
+export type DepreciationMethod = 'straight_line' | 'declining_balance';
+
+export interface GrowthCapexEvent {
+  id: string;
+  name: string;
+  month: number;
+  amount: number;
+  usefulLifeMonths: number;
+}
+
+export interface CapexConfig {
+  openingNetPpe?: number | undefined;
+  openingPpeRemainingMonths?: number | undefined;
+  maintenanceCapexPctOfRevenue?: number | undefined;
+  fixedMonthlyMaintenanceCapex?: number | undefined;
+  defaultUsefulLifeMonths?: number | undefined;
+  depreciationMethod?: DepreciationMethod | undefined;
+  growthCapexEvents?: GrowthCapexEvent[] | undefined;
+}
+
+export type DebtFacilityType = 'term_loan' | 'bullet' | 'revolver';
+
+export type DebtAmortizationType = 'straight_line' | 'annuity';
+
+export interface DebtFacility {
+  id: string;
+  name: string;
+  type: DebtFacilityType;
+  openingBalance?: number | undefined;
+  drawMonth?: number | undefined;
+  principalAmount?: number | undefined;
+  annualInterestRatePct: number;
+  termMonths?: number | undefined;
+  gracePeriodMonths?: number | undefined;
+  amortizationType?: DebtAmortizationType | undefined;
+  revolverLimit?: number | undefined;
+  minimumCashBuffer?: number | undefined;
+}
+
+export type TaxRegime = 'indonesia_psak46' | 'us_tcja' | 'custom';
+
+export interface TaxNolConfig {
+  regime?: TaxRegime | undefined;
+  openingNolBalance?: number | undefined;
+  nolUtilizationCapPct?: number | undefined;
+  nolExpiryMonths?: number | null | undefined;
+  recognizeDta?: boolean | undefined;
+  cashInterestRatePct?: number | undefined;
+}
+
 export interface BusinessModel {
   schemaVersion: '1.0';
   metadata: ModelMetadata;
@@ -286,6 +345,11 @@ export interface BusinessModel {
   businessCase: BusinessCaseConfig;
   leanAccounting: LeanAccountingConfig;
   actuals?: MonthlyActual[] | undefined;
+  workingCapital?: WorkingCapitalConfig | undefined;
+  capex?: CapexConfig | undefined;
+  debtFacilities?: DebtFacility[] | undefined;
+  taxConfig?: TaxNolConfig | undefined;
+  openingRetainedEarnings?: number | undefined;
 }
 
 export interface DriverOverrides {
@@ -334,6 +398,51 @@ export interface CohortRow {
   endingDeferredRevenue: number;
 }
 
+export interface MonthlyBalanceSheetRow {
+  cash: number;
+  accountsReceivable: number;
+  inventory: number;
+  deferredTaxAsset: number;
+  totalCurrentAssets: number;
+  netPpe: number;
+  totalAssets: number;
+  accountsPayable: number;
+  deferredRevenue: number;
+  shortTermDebt: number;
+  totalCurrentLiabilities: number;
+  longTermDebt: number;
+  totalDebt: number;
+  totalLiabilities: number;
+  paidInCapital: number;
+  retainedEarnings: number;
+  totalEquity: number;
+  totalLiabilitiesAndEquity: number;
+  balanceCheck: number;
+}
+
+export interface CorporateCreditMetrics {
+  dscr: number | null;
+  interestCoverage: number | null;
+  grossDebtToEbitda: number | null;
+  netDebtToEbitda: number | null;
+  currentRatio: number | null;
+  quickRatio: number | null;
+  cashConversionCycleDays: number;
+  roicPct: number | null;
+  roePct: number | null;
+  totalCapex: number;
+  totalDepreciation: number;
+  totalInterestExpense: number;
+  totalFcff: number;
+  totalFcfe: number;
+  endingNetPpe: number;
+  endingTotalDebt: number;
+  endingNolBalance: number;
+  endingDta: number;
+  maxBalanceSheetVariance: number;
+  isBalanced: boolean;
+}
+
 export interface MonthlyFinancialRow {
   month: number;
   customers: number;
@@ -357,13 +466,36 @@ export interface MonthlyFinancialRow {
   headcount: number;
   headcountByDept: Record<Department, number>;
   ebitda: number;
+  depreciation: number;
+  ebit: number;
+  interestExpense: number;
+  interestIncome: number;
+  ebitdaMarginPct?: number | undefined;
+  ebt: number;
+  currentTax: number;
+  deferredTaxBenefit: number;
+  nolGenerated: number;
+  nolUtilized: number;
+  nolExpired: number;
+  nolEndingBalance: number;
   taxes: number;
   netIncome: number;
+  capex: number;
+  maintenanceCapex: number;
+  growthCapex: number;
+  workingCapitalDelta: number;
   operatingCashFlow: number;
+  investingCashFlow: number;
   fundraisingInflow: number;
+  debtDraw: number;
+  debtPrincipalRepayment: number;
+  financingCashFlow: number;
   beginningCash: number;
   netCashFlow: number;
   endingCash: number;
+  fcff: number;
+  fcfe: number;
+  balanceSheet: MonthlyBalanceSheetRow;
 }
 
 export interface SaasBoardMetrics {
@@ -405,6 +537,7 @@ export interface ProjectionResult {
   endingDeferredRevenue: number;
   actualsBlendedMonths: number;
   trailingMonthlyBurn: number;
+  corporateMetrics: CorporateCreditMetrics;
 }
 
 export interface ScenarioComparison {

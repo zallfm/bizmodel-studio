@@ -123,6 +123,28 @@ export async function registerAnalyticsRoutes(
     },
   );
 
+  app.get<{
+    Params: { id: string };
+    Querystring: { scenario?: ScenarioName; blendActuals?: string | boolean };
+  }>('/api/v1/models/:id/statements', async (request) => {
+    const id = assertValidSlug(request.params.id, 'model');
+    const scenario = parseScenarioParam(request.query?.scenario);
+    const blendActuals = parseBooleanParam(request.query?.blendActuals);
+    const model = await ctx.manageModels.get(id);
+    const projection = evaluateModel(model, {
+      scenario,
+      overrides: blendActuals ? { blendActuals: true } : undefined,
+    });
+    return {
+      modelId: model.metadata.id,
+      scenario: projection.scenario,
+      currency: model.metadata.currency,
+      horizonMonths: projection.horizonMonths,
+      corporateMetrics: projection.corporateMetrics,
+      monthlyRows: projection.monthlyRows,
+    };
+  });
+
   app.get<{ Params: { id: string } }>('/api/v1/models/:id/lint', async (request) => {
     const id = assertValidSlug(request.params.id, 'model');
     return ctx.evaluateModel.lint(id);
@@ -386,6 +408,8 @@ export async function registerAnalyticsRoutes(
             'cohorts.csv': pack.cohortsCsv,
             'pricing.csv': pack.pricingCsv,
             'summary.csv': pack.summaryCsv,
+            'balance-sheet.csv': pack.balanceSheetCsv,
+            'cash-flow.csv': pack.cashFlowCsv,
           },
         };
       }

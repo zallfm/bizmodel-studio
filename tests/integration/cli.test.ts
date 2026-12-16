@@ -137,6 +137,46 @@ describe('CLI Integration Tests', () => {
     expect(existsSync(join(exportDir, 'kpi-context.yaml'))).toBe(true);
     expect(readFileSync(join(exportDir, 'kpi-context.yaml'), 'utf8')).toContain('endingArr:');
 
+    const expCsv = await runCli(
+      ['export', 'b2b-saas-plg', '--format', 'csv', '--out', join(exportDir, 'csv')],
+      modelsDir,
+      skillsDir,
+    );
+    expect(expCsv.exitCode).toBe(0);
+    for (const fname of [
+      'pnl.csv',
+      'cohorts.csv',
+      'pricing.csv',
+      'summary.csv',
+      'balance-sheet.csv',
+      'cash-flow.csv',
+    ]) {
+      expect(existsSync(join(exportDir, 'csv', fname))).toBe(true);
+    }
+
+    const initMfg = await runCli(
+      ['init', 'cli-mfg-idr', '--template', 'manufacturing-plant-idr', '--json'],
+      modelsDir,
+      skillsDir,
+    );
+    expect(initMfg.exitCode).toBe(0);
+
+    const stmtJson = await runCli(
+      ['statements', 'cli-mfg-idr', '--scenario', 'base', '--json'],
+      modelsDir,
+      skillsDir,
+    );
+    expect(stmtJson.exitCode).toBe(0);
+    const parsedStmt = JSON.parse(stmtJson.stdout);
+    expect(parsedStmt.corporateMetrics.isBalanced).toBe(true);
+    expect(parsedStmt.corporateMetrics.cashConversionCycleDays).toBe(70);
+    expect(parsedStmt.monthlyRows).toHaveLength(36);
+
+    const stmtText = await runCli(['statements', 'cli-mfg-idr'], modelsDir, skillsDir);
+    expect(stmtText.exitCode).toBe(0);
+    expect(stmtText.stdout).toContain('BALANCED');
+    expect(stmtText.stdout).toContain('DSCR:');
+
     const skillAdd = await runCli(
       ['skills', 'add', 'cli-custom-skill', '--name', 'CLI Skill', '--instructions', 'Audit burn.', '--json'],
       modelsDir,

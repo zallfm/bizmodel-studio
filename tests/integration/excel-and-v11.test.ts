@@ -57,7 +57,7 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it('exports a valid 5-sheet live-formula .xlsx workbook via GET /export/xlsx', async () => {
+  it('exports a valid 7-sheet live-formula .xlsx workbook via GET /export/xlsx', async () => {
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/models/b2b-saas-plg/export/xlsx?scenario=base',
@@ -72,13 +72,23 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
     await wb.xlsx.load(Uint8Array.from(res.rawPayload).buffer);
 
     const sheetNames = wb.worksheets.map((s) => s.name);
-    expect(sheetNames).toEqual(['Summary', '36Mo_PnL', 'Cohorts', 'Cap_Table', 'Business_Case']);
+    expect(sheetNames).toEqual([
+      'Summary',
+      '36Mo_PnL',
+      'Cohorts',
+      'Cap_Table',
+      'Business_Case',
+      'Balance_Sheet',
+      'Cash_Flow_Schedules',
+    ]);
 
     const summary = wb.getWorksheet('Summary')!;
     const pnl = wb.getWorksheet('36Mo_PnL')!;
     const cohorts = wb.getWorksheet('Cohorts')!;
     const capTable = wb.getWorksheet('Cap_Table')!;
     const businessCase = wb.getWorksheet('Business_Case')!;
+    const balanceSheet = wb.getWorksheet('Balance_Sheet')!;
+    const cashFlowSchedules = wb.getWorksheet('Cash_Flow_Schedules')!;
 
     // Summary cross-sheet & Unit Economics live formulas
     const summaryArrFormula = (summary.getCell('B5').value as ExcelJS.CellFormulaValue).formula;
@@ -95,8 +105,10 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
     });
     expect(summaryFormulas.some((f) => f.includes('Cohorts!J'))).toBe(true); // Annualized NRR formula
     expect(summaryFormulas.some((f) => f.includes("'36Mo_PnL'!C37/'36Mo_PnL'!B37"))).toBe(true); // Blended ARPA formula
+    expect(summaryFormulas.some((f) => f.includes("'Balance_Sheet'!H37"))).toBe(true);
+    expect(summaryFormulas.some((f) => f.includes("'Cash_Flow_Schedules'!F2:F37"))).toBe(true);
 
-    // 36Mo_PnL live formulas + Total row
+    // 36Mo_PnL live formulas + Total row (A..T backward compatible + U..Y 3-statement bridge)
     expect((pnl.getCell('D2').value as ExcelJS.CellFormulaValue).formula).toBe('C2*12');
     expect((pnl.getCell('H2').value as ExcelJS.CellFormulaValue).formula).toBe('E2-G2');
     expect((pnl.getCell('I2').value as ExcelJS.CellFormulaValue).formula).toBe('IF(E2>0,H2/E2,0)');
@@ -104,7 +116,22 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
     expect((pnl.getCell('N2').value as ExcelJS.CellFormulaValue).formula).toBe('H2-M2');
     expect((pnl.getCell('P2').value as ExcelJS.CellFormulaValue).formula).toBe('N2-O2');
     expect((pnl.getCell('T2').value as ExcelJS.CellFormulaValue).formula).toBe('S2+Q2+R2');
+    expect((pnl.getCell('V2').value as ExcelJS.CellFormulaValue).formula).toBe('N2-U2');
+    expect((pnl.getCell('X2').value as ExcelJS.CellFormulaValue).formula).toBe('V2-W2');
+    expect((pnl.getCell('Y2').value as ExcelJS.CellFormulaValue).formula).toBe('X2-O2');
     expect((pnl.getCell('E38').value as ExcelJS.CellFormulaValue).formula).toBe('SUM(E2:E37)');
+
+    // Balance_Sheet & Cash_Flow_Schedules live formulas
+    expect((balanceSheet.getCell('F2').value as ExcelJS.CellFormulaValue).formula).toBe('SUM(B2:E2)');
+    expect((balanceSheet.getCell('H2').value as ExcelJS.CellFormulaValue).formula).toBe('F2+G2');
+    expect((balanceSheet.getCell('L2').value as ExcelJS.CellFormulaValue).formula).toBe('SUM(I2:K2)');
+    expect((balanceSheet.getCell('N2').value as ExcelJS.CellFormulaValue).formula).toBe('L2+M2');
+    expect((balanceSheet.getCell('Q2').value as ExcelJS.CellFormulaValue).formula).toBe('O2+P2');
+    expect((balanceSheet.getCell('R2').value as ExcelJS.CellFormulaValue).formula).toBe('N2+Q2');
+    expect((balanceSheet.getCell('S2').value as ExcelJS.CellFormulaValue).formula).toBe('H2-R2');
+    expect((cashFlowSchedules.getCell('E2').value as ExcelJS.CellFormulaValue).formula).toBe(
+      'B2+C2+D2',
+    );
 
     // Cohorts MRR bridge live formulas
     expect((cohorts.getCell('G2').value as ExcelJS.CellFormulaValue).formula).toBe(
@@ -129,6 +156,45 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
     });
     expect(bcFormulas.some((f) => f.includes('NPV('))).toBe(true);
     expect(bcFormulas.some((f) => f.includes('IRR('))).toBe(true);
+
+    // Create manufacturing-plant-idr and verify 7-sheet IDR 3-statement workbook
+    const mfgCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: {
+        id: 'excel-mfg-idr',
+        templateId: 'manufacturing-plant-idr',
+      },
+    });
+    expect(mfgCreate.statusCode).toBe(201);
+
+    const mfgXlsx = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models/excel-mfg-idr/export/xlsx?scenario=base',
+    });
+    expect(mfgXlsx.statusCode).toBe(200);
+    const mfgWb = new ExcelJS.Workbook();
+    await mfgWb.xlsx.load(Uint8Array.from(mfgXlsx.rawPayload).buffer);
+    expect(mfgWb.worksheets.map((s) => s.name)).toEqual([
+      'Summary',
+      '36Mo_PnL',
+      'Cohorts',
+      'Cap_Table',
+      'Business_Case',
+      'Balance_Sheet',
+      'Cash_Flow_Schedules',
+    ]);
+    const mfgBs = mfgWb.getWorksheet('Balance_Sheet')!;
+    expect((mfgBs.getCell('G37').value as number)).toBeGreaterThan(0); // Ending Net PP&E
+    const s37 = mfgBs.getCell('S37').value as ExcelJS.CellFormulaValue;
+    expect(s37.formula).toBe('H37-R37');
+    expect(s37.result ?? 0).toBe(0); // Balance check === 0
+    expect((mfgBs.getCell('H37').value as ExcelJS.CellFormulaValue).result).toBe(
+      (mfgBs.getCell('R37').value as ExcelJS.CellFormulaValue).result,
+    );
+    expect(mfgBs.getCell('B2').numFmt).toContain('Rp ');
+
+    await app.inject({ method: 'DELETE', url: '/api/v1/models/excel-mfg-idr' });
   });
 
   it('serves /actuals-variance, /cap-table, slug guard on GET /models/:id, and authoritative /evaluate overrides', async () => {
@@ -221,6 +287,8 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
       'Cohorts',
       'Cap_Table',
       'Business_Case',
+      'Balance_Sheet',
+      'Cash_Flow_Schedules',
     ]);
 
     const blendCli = await runCli(

@@ -387,4 +387,123 @@ describe('Multi-Currency Engine, Scale Invariance & Formatting', () => {
     expect(cap.getCell('I2').numFmt).toBe(expectedFmt); // Amount Raised
     expect(bcSheet.getCell('B2').numFmt).toBe(expectedFmt); // CapEx
   });
+
+  it('scales 3-statement monetary inputs and maintains ratio invariance USD <-> IDR', () => {
+    const usd = createHealthySaasModel('three-stmt-fx');
+    usd.openingRetainedEarnings = 75_000;
+    usd.workingCapital = {
+      dsoDays: 30,
+      dioDays: 45,
+      dpoDays: 30,
+      openingAr: 15_000,
+      openingInventory: 10_000,
+      openingAp: 8_000,
+    };
+    usd.capex = {
+      openingNetPpe: 200_000,
+      openingPpeRemainingMonths: 40,
+      maintenanceCapexPctOfRevenue: 2,
+      fixedMonthlyMaintenanceCapex: 1_000,
+      defaultUsefulLifeMonths: 48,
+      depreciationMethod: 'straight_line',
+      growthCapexEvents: [
+        { id: 'g1', name: 'Line 2', month: 6, amount: 120_000, usefulLifeMonths: 36 },
+      ],
+    };
+    usd.debtFacilities = [
+      {
+        id: 'tl1',
+        name: 'Term',
+        type: 'term_loan',
+        openingBalance: 150_000,
+        annualInterestRatePct: 8,
+        termMonths: 36,
+        amortizationType: 'straight_line',
+      },
+      {
+        id: 'rcf1',
+        name: 'Revolver',
+        type: 'revolver',
+        annualInterestRatePct: 10,
+        revolverLimit: 250_000,
+        minimumCashBuffer: 100_000,
+      },
+    ];
+    usd.taxConfig = {
+      regime: 'indonesia_psak46',
+      openingNolBalance: 30_000,
+      recognizeDta: true,
+      cashInterestRatePct: 3,
+    };
+
+    const FX = 16_000;
+    const idr = convertModelCurrency(usd, 'IDR');
+    expect(idr.openingRetainedEarnings).toBe(75_000 * FX);
+    expect(idr.workingCapital?.dsoDays).toBe(30);
+    expect(idr.workingCapital?.openingAr).toBe(15_000 * FX);
+    expect(idr.workingCapital?.openingInventory).toBe(10_000 * FX);
+    expect(idr.workingCapital?.openingAp).toBe(8_000 * FX);
+    expect(idr.capex?.openingNetPpe).toBe(200_000 * FX);
+    expect(idr.capex?.fixedMonthlyMaintenanceCapex).toBe(1_000 * FX);
+    expect(idr.capex?.growthCapexEvents?.[0]?.amount).toBe(120_000 * FX);
+    expect(idr.debtFacilities?.[0]?.openingBalance).toBe(150_000 * FX);
+    expect(idr.debtFacilities?.[1]?.revolverLimit).toBe(250_000 * FX);
+    expect(idr.debtFacilities?.[1]?.minimumCashBuffer).toBe(100_000 * FX);
+    expect(idr.taxConfig?.openingNolBalance).toBe(30_000 * FX);
+
+    const usdProj = evaluateModel(usd);
+    const idrProj = evaluateModel(idr);
+
+    expect(idrProj.corporateMetrics.isBalanced).toBe(true);
+    expect(idrProj.corporateMetrics.cashConversionCycleDays).toBe(
+      usdProj.corporateMetrics.cashConversionCycleDays,
+    );
+    expectCloseRatio(
+      idrProj.corporateMetrics.totalCapex,
+      usdProj.corporateMetrics.totalCapex,
+      FX,
+    );
+    expectCloseRatio(
+      idrProj.corporateMetrics.totalDepreciation,
+      usdProj.corporateMetrics.totalDepreciation,
+      FX,
+    );
+    expectCloseRatio(
+      idrProj.corporateMetrics.endingNetPpe,
+      usdProj.corporateMetrics.endingNetPpe,
+      FX,
+    );
+    expectCloseRatio(
+      idrProj.corporateMetrics.endingTotalDebt,
+      usdProj.corporateMetrics.endingTotalDebt,
+      FX,
+    );
+    expectCloseRatio(
+      idrProj.corporateMetrics.totalFcff,
+      usdProj.corporateMetrics.totalFcff,
+      FX,
+    );
+
+    if (usdProj.corporateMetrics.dscr !== null && idrProj.corporateMetrics.dscr !== null) {
+      expect(idrProj.corporateMetrics.dscr).toBeCloseTo(usdProj.corporateMetrics.dscr, 1);
+    }
+    if (
+      usdProj.corporateMetrics.interestCoverage !== null &&
+      idrProj.corporateMetrics.interestCoverage !== null
+    ) {
+      expect(idrProj.corporateMetrics.interestCoverage).toBeCloseTo(
+        usdProj.corporateMetrics.interestCoverage,
+        1,
+      );
+    }
+    if (
+      usdProj.corporateMetrics.currentRatio !== null &&
+      idrProj.corporateMetrics.currentRatio !== null
+    ) {
+      expect(idrProj.corporateMetrics.currentRatio).toBeCloseTo(
+        usdProj.corporateMetrics.currentRatio,
+        1,
+      );
+    }
+  });
 });

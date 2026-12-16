@@ -352,6 +352,42 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/models/{id}/statements:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
+    get:
+      tags: [Evaluation]
+      summary: Retrieve integrated 3-statement schedules (Income Statement, Balance Sheet, Indirect Cash Flow) and corporate credit metrics
+      operationId: getThreeStatements
+      parameters:
+        - name: scenario
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ScenarioName"
+        - name: blendActuals
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Monthly 3-statement financial rows, balance sheets, and corporate credit ratios
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThreeStatementsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/models/{id}/lint:
     parameters:
       - name: id
@@ -362,7 +398,7 @@ paths:
         description: Model slug identifier
     get:
       tags: [Evaluation]
-      summary: Run the 18-rule deterministic financial model linter
+      summary: Run the 22-rule deterministic financial model linter
       operationId: lintModel
       responses:
         "200":
@@ -778,7 +814,7 @@ paths:
         description: Model slug identifier
     get:
       tags: [Strategy & Actuals]
-      summary: Export styled 5-sheet live-formula Excel (.xlsx) financial workbook
+      summary: Export styled 7-sheet live-formula Excel (.xlsx) financial workbook
       operationId: exportModelXlsx
       parameters:
         - name: scenario
@@ -822,7 +858,7 @@ paths:
         description: Export artifact format
     get:
       tags: [Strategy & Actuals]
-      summary: Export Board Memo, Standalone HTML, 4-File CSV Pack, SpecForge Bridge, or Mermaid Graph
+      summary: Export Board Memo, Standalone HTML, 6-File CSV Pack, SpecForge Bridge, or Mermaid Graph
       operationId: exportModel
       responses:
         "200":
@@ -1302,6 +1338,22 @@ components:
           items:
             type: object
             additionalProperties: true
+        workingCapital:
+          type: object
+          additionalProperties: true
+        capex:
+          type: object
+          additionalProperties: true
+        debtFacilities:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        taxConfig:
+          type: object
+          additionalProperties: true
+        openingRetainedEarnings:
+          type: number
 
     BusinessModelEnvelope:
       type: object
@@ -1414,6 +1466,158 @@ components:
           type: integer
         trailingMonthlyBurn:
           type: number
+        corporateMetrics:
+          $ref: "#/components/schemas/CorporateCreditMetrics"
+
+    BalanceSheetRow:
+      type: object
+      required:
+        - cash
+        - accountsReceivable
+        - inventory
+        - deferredTaxAsset
+        - totalCurrentAssets
+        - netPpe
+        - totalAssets
+        - accountsPayable
+        - deferredRevenue
+        - shortTermDebt
+        - totalCurrentLiabilities
+        - longTermDebt
+        - totalDebt
+        - totalLiabilities
+        - paidInCapital
+        - retainedEarnings
+        - totalEquity
+        - totalLiabilitiesAndEquity
+        - balanceCheck
+      properties:
+        cash:
+          type: number
+        accountsReceivable:
+          type: number
+        inventory:
+          type: number
+        deferredTaxAsset:
+          type: number
+        totalCurrentAssets:
+          type: number
+        netPpe:
+          type: number
+        totalAssets:
+          type: number
+        accountsPayable:
+          type: number
+        deferredRevenue:
+          type: number
+        shortTermDebt:
+          type: number
+        totalCurrentLiabilities:
+          type: number
+        longTermDebt:
+          type: number
+        totalDebt:
+          type: number
+        totalLiabilities:
+          type: number
+        paidInCapital:
+          type: number
+        retainedEarnings:
+          type: number
+        totalEquity:
+          type: number
+        totalLiabilitiesAndEquity:
+          type: number
+        balanceCheck:
+          type: number
+
+    CorporateCreditMetrics:
+      type: object
+      required:
+        - dscr
+        - interestCoverage
+        - grossDebtToEbitda
+        - netDebtToEbitda
+        - currentRatio
+        - quickRatio
+        - cashConversionCycleDays
+        - roicPct
+        - roePct
+        - totalCapex
+        - totalDepreciation
+        - totalInterestExpense
+        - totalFcff
+        - totalFcfe
+        - endingNetPpe
+        - endingTotalDebt
+        - endingNolBalance
+        - endingDta
+        - maxBalanceSheetVariance
+        - isBalanced
+      properties:
+        dscr:
+          type: [number, "null"]
+        interestCoverage:
+          type: [number, "null"]
+        grossDebtToEbitda:
+          type: [number, "null"]
+        netDebtToEbitda:
+          type: [number, "null"]
+        currentRatio:
+          type: [number, "null"]
+        quickRatio:
+          type: [number, "null"]
+        cashConversionCycleDays:
+          type: number
+        roicPct:
+          type: [number, "null"]
+        roePct:
+          type: [number, "null"]
+        totalCapex:
+          type: number
+        totalDepreciation:
+          type: number
+        totalInterestExpense:
+          type: number
+        totalFcff:
+          type: number
+        totalFcfe:
+          type: number
+        endingNetPpe:
+          type: number
+        endingTotalDebt:
+          type: number
+        endingNolBalance:
+          type: number
+        endingDta:
+          type: number
+        maxBalanceSheetVariance:
+          type: number
+        isBalanced:
+          type: boolean
+
+    ThreeStatementsResponse:
+      type: object
+      required: [modelId, scenario, currency, horizonMonths, corporateMetrics, monthlyRows]
+      properties:
+        modelId:
+          type: string
+        scenario:
+          $ref: "#/components/schemas/ScenarioName"
+        currency:
+          type: string
+        horizonMonths:
+          type: integer
+        corporateMetrics:
+          $ref: "#/components/schemas/CorporateCreditMetrics"
+        monthlyRows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              balanceSheet:
+                $ref: "#/components/schemas/BalanceSheetRow"
 
     ModelLintReport:
       type: object

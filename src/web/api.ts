@@ -10,6 +10,7 @@ import type {
   BusinessCaseResult,
   BusinessModel,
   CapTableWaterfallResult,
+  CorporateCreditMetrics,
   DriverOverrides,
   GoalSeekResult,
   GoalSeekTargetMetric,
@@ -17,6 +18,7 @@ import type {
   ModelLintReport,
   ModelStage,
   MonteCarloResult,
+  MonthlyFinancialRow,
   PricingAnalysisResult,
   ProjectionResult,
   ScenarioComparison,
@@ -92,6 +94,15 @@ export interface TornadoResponse {
 export interface ExportResponse {
   format: string;
   files: Record<string, string>;
+}
+
+export interface ThreeStatementsResponse {
+  modelId: string;
+  scenario: ScenarioName;
+  currency: string;
+  horizonMonths: number;
+  corporateMetrics: CorporateCreditMetrics;
+  monthlyRows: MonthlyFinancialRow[];
 }
 
 export interface SkillDraft {
@@ -492,6 +503,21 @@ export const api = {
   getCapTable(id: string): Promise<CapTableWaterfallResult> {
     return requestJson<CapTableWaterfallResult>(
       `/api/v1/models/${encodeURIComponent(id)}/cap-table`,
+    );
+  },
+
+  // 22d. GET /api/v1/models/{id}/statements
+  getThreeStatements(
+    id: string,
+    scenario?: ScenarioName,
+    blendActuals?: boolean,
+  ): Promise<ThreeStatementsResponse> {
+    const params = new URLSearchParams();
+    if (scenario) params.set('scenario', scenario);
+    if (blendActuals) params.set('blendActuals', 'true');
+    const qs = params.toString();
+    return requestJson<ThreeStatementsResponse>(
+      `/api/v1/models/${encodeURIComponent(id)}/statements${qs ? `?${qs}` : ''}`,
     );
   },
 

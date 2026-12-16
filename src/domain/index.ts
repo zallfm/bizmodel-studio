@@ -13,6 +13,7 @@ export * from './cohort-engine.js';
 export * from './headcount-engine.js';
 export * from './cap-table-engine.js';
 export * from './pricing-engine.js';
+export * from './three-statement-schedules.js';
 export * from './projection-engine.js';
 export * from './simulation-engine.js';
 export * from './business-case-engine.js';

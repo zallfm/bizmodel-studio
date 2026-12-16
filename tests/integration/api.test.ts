@@ -50,11 +50,11 @@ describe('HTTP REST API Integration Tests', () => {
 
     const docsJson = await app.inject({ method: 'GET', url: '/docs/json' });
     expect(docsJson.statusCode).toBe(200);
-    expect(Object.keys(docsJson.json().paths)).toHaveLength(28);
+    expect(Object.keys(docsJson.json().paths)).toHaveLength(29);
 
     const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
     expect(tpl.statusCode).toBe(200);
-    expect(tpl.json().templates).toHaveLength(5);
+    expect(tpl.json().templates).toHaveLength(6);
 
     // Instantiate Blank Zero-Start Model in IDR and verify all KPIs start at 0 with no false Cash-Out Cliff
     const blankCreate = await app.inject({
@@ -315,7 +315,7 @@ describe('HTTP REST API Integration Tests', () => {
       url: '/api/v1/models/b2b-saas-plg/lint',
     });
     expect(lintRes.statusCode).toBe(200);
-    expect(lintRes.json().rules).toHaveLength(18);
+    expect(lintRes.json().rules).toHaveLength(22);
     expect(lintRes.json().score).toBeGreaterThanOrEqual(80);
 
     const mcRes = await app.inject({
@@ -420,7 +420,66 @@ describe('HTTP REST API Integration Tests', () => {
       });
       expect(exp.statusCode).toBe(200);
       expect(Object.keys(exp.json().files).length).toBeGreaterThanOrEqual(1);
+      if (fmt === 'csv') {
+        expect(Object.keys(exp.json().files).sort()).toEqual([
+          'balance-sheet.csv',
+          'cash-flow.csv',
+          'cohorts.csv',
+          'pnl.csv',
+          'pricing.csv',
+          'summary.csv',
+        ]);
+      }
     }
+
+    // Create, evaluate, lint, and fetch 3-statements for manufacturing-plant-idr template
+    const mfgCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: {
+        id: 'nusantara-mfg-test',
+        templateId: 'manufacturing-plant-idr',
+      },
+    });
+    expect(mfgCreate.statusCode).toBe(201);
+    expect(mfgCreate.json().model.metadata.currency).toBe('IDR');
+
+    const mfgEval = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/nusantara-mfg-test/evaluate',
+      payload: { scenario: 'base' },
+    });
+    expect(mfgEval.statusCode).toBe(200);
+    const mfgEvalBody = mfgEval.json();
+    expect(mfgEvalBody.projection.corporateMetrics.isBalanced).toBe(true);
+    expect(mfgEvalBody.projection.corporateMetrics.maxBalanceSheetVariance).toBe(0);
+    expect(mfgEvalBody.projection.corporateMetrics.dscr).toBeGreaterThanOrEqual(1.25);
+    expect(mfgEvalBody.projection.corporateMetrics.cashConversionCycleDays).toBe(70);
+    expect(mfgEvalBody.lint.score).toBeGreaterThanOrEqual(85);
+    expect(['A', 'B']).toContain(mfgEvalBody.lint.grade);
+    expect(
+      mfgEvalBody.lint.findings.filter((f: { severity: string }) => f.severity === 'error'),
+    ).toHaveLength(0);
+
+    const stmtRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models/nusantara-mfg-test/statements?scenario=base',
+    });
+    expect(stmtRes.statusCode).toBe(200);
+    const stmtBody = stmtRes.json();
+    expect(stmtBody.modelId).toBe('nusantara-mfg-test');
+    expect(stmtBody.currency).toBe('IDR');
+    expect(stmtBody.horizonMonths).toBe(36);
+    expect(stmtBody.corporateMetrics.isBalanced).toBe(true);
+    expect(stmtBody.monthlyRows).toHaveLength(36);
+    expect(stmtBody.monthlyRows[35].balanceSheet.netPpe).toBeGreaterThan(0);
+    expect(stmtBody.monthlyRows[35].balanceSheet.balanceCheck).toBe(0);
+
+    const mfgDel = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/models/nusantara-mfg-test',
+    });
+    expect(mfgDel.statusCode).toBe(200);
   });
 
   it('manages skills CRUD, protects built-in skills, and handles AI advisory + Ollama URL normalization', async () => {

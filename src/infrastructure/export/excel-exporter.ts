@@ -1,6 +1,6 @@
 /**
- * Styled 5-Sheet Live-Formula Excel Workbook Exporter using ExcelJS.
- * Sheets: Summary, 36Mo_PnL, Cohorts, Cap_Table, Business_Case.
+ * Styled 7-Sheet Live-Formula Excel Workbook Exporter using ExcelJS.
+ * Sheets: Summary, 36Mo_PnL, Cohorts, Cap_Table, Business_Case, Balance_Sheet, Cash_Flow_Schedules.
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
@@ -146,6 +146,11 @@ function buildPnlSheet(
     'Fundraising Inflow',
     'Beginning Cash',
     'Ending Cash',
+    'D&A',
+    'EBIT',
+    'Net Interest',
+    'EBT',
+    'Corporate Net Income',
     'Headcount (FTE)',
     'Ending Deferred Revenue',
   ];
@@ -161,12 +166,21 @@ function buildPnlSheet(
   let totalOpexSum = 0;
   let totalEbitda = 0;
   let totalTaxes = 0;
-  let totalNetIncome = 0;
+  let totalPnlNetIncome = 0;
   let totalOcf = 0;
+  let totalDepreciation = 0;
+  let totalEbit = 0;
+  let totalNetInterest = 0;
+  let totalEbt = 0;
+  let totalCorpNetIncome = 0;
 
   for (let idx = 0; idx < rows.length; idx += 1) {
     const m = rows[idx]!;
     const r = idx + 2;
+    const pnlNetIncome = roundCents(m.ebitda - m.taxes);
+    const pnlEndingCash = roundCents(m.beginningCash + m.operatingCashFlow + m.fundraisingInflow);
+    const netInterest = roundCents(m.interestExpense - m.interestIncome);
+
     totalCogs = roundCents(totalCogs + m.cogs);
     totalGrossProfit = roundCents(totalGrossProfit + m.grossProfit);
     totalRd = roundCents(totalRd + m.rdOpex);
@@ -175,8 +189,13 @@ function buildPnlSheet(
     totalOpexSum = roundCents(totalOpexSum + m.totalOpex);
     totalEbitda = roundCents(totalEbitda + m.ebitda);
     totalTaxes = roundCents(totalTaxes + m.taxes);
-    totalNetIncome = roundCents(totalNetIncome + m.netIncome);
+    totalPnlNetIncome = roundCents(totalPnlNetIncome + pnlNetIncome);
     totalOcf = roundCents(totalOcf + m.operatingCashFlow);
+    totalDepreciation = roundCents(totalDepreciation + m.depreciation);
+    totalEbit = roundCents(totalEbit + m.ebit);
+    totalNetInterest = roundCents(totalNetInterest + netInterest);
+    totalEbt = roundCents(totalEbt + m.ebt);
+    totalCorpNetIncome = roundCents(totalCorpNetIncome + m.netIncome);
 
     const row = sheet.addRow([
       `M${m.month}`,
@@ -197,22 +216,27 @@ function buildPnlSheet(
       { formula: `J${r}+K${r}+L${r}`, result: m.totalOpex },
       { formula: `H${r}-M${r}`, result: m.ebitda },
       m.taxes,
-      { formula: `N${r}-O${r}`, result: m.netIncome },
+      { formula: `N${r}-O${r}`, result: pnlNetIncome },
       m.operatingCashFlow,
       m.fundraisingInflow,
       idx === 0 ? m.beginningCash : { formula: `T${r - 1}`, result: m.beginningCash },
-      { formula: `S${r}+Q${r}+R${r}`, result: m.endingCash },
+      { formula: `S${r}+Q${r}+R${r}`, result: pnlEndingCash },
+      m.depreciation,
+      { formula: `N${r}-U${r}`, result: m.ebit },
+      netInterest,
+      { formula: `V${r}-W${r}`, result: m.ebt },
+      { formula: `X${r}-O${r}`, result: m.netIncome },
       m.headcount,
       m.endingDeferredRevenue,
     ]);
     styleDataRow(row, headers.length, idx % 2 === 1);
 
     row.getCell(2).numFmt = '#,##0.0';
-    for (const c of [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22]) {
+    for (const c of [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27]) {
       row.getCell(c).numFmt = currFmt;
     }
     row.getCell(9).numFmt = '0.0%';
-    row.getCell(21).numFmt = '#,##0';
+    row.getCell(26).numFmt = '#,##0';
   }
 
   const lastPnlRow = 1 + rows.length;
@@ -237,24 +261,29 @@ function buildPnlSheet(
     { formula: `SUM(M${firstRow}:M${lastPnlRow})`, result: totalOpexSum },
     { formula: `SUM(N${firstRow}:N${lastPnlRow})`, result: totalEbitda },
     { formula: `SUM(O${firstRow}:O${lastPnlRow})`, result: totalTaxes },
-    { formula: `SUM(P${firstRow}:P${lastPnlRow})`, result: totalNetIncome },
+    { formula: `SUM(P${firstRow}:P${lastPnlRow})`, result: totalPnlNetIncome },
     { formula: `SUM(Q${firstRow}:Q${lastPnlRow})`, result: totalOcf },
     { formula: `SUM(R${firstRow}:R${lastPnlRow})`, result: input.projection.totalFundraising },
     { formula: `S${firstRow}`, result: rows[0]?.beginningCash ?? 0 },
-    { formula: `T${lastPnlRow}`, result: input.projection.endingCash },
-    { formula: `MAX(U${firstRow}:U${lastPnlRow})`, result: input.projection.peakHeadcount },
-    { formula: `V${lastPnlRow}`, result: input.projection.endingDeferredRevenue },
+    { formula: `T${lastPnlRow}`, result: roundCents((rows[0]?.beginningCash ?? 0) + totalOcf + input.projection.totalFundraising) },
+    { formula: `SUM(U${firstRow}:U${lastPnlRow})`, result: totalDepreciation },
+    { formula: `SUM(V${firstRow}:V${lastPnlRow})`, result: totalEbit },
+    { formula: `SUM(W${firstRow}:W${lastPnlRow})`, result: totalNetInterest },
+    { formula: `SUM(X${firstRow}:X${lastPnlRow})`, result: totalEbt },
+    { formula: `SUM(Y${firstRow}:Y${lastPnlRow})`, result: totalCorpNetIncome },
+    { formula: `MAX(Z${firstRow}:Z${lastPnlRow})`, result: input.projection.peakHeadcount },
+    { formula: `AA${lastPnlRow}`, result: input.projection.endingDeferredRevenue },
   ]);
   styleTotalRow(totalRow, headers.length);
   totalRow.getCell(2).numFmt = '#,##0.0';
-  for (const c of [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22]) {
+  for (const c of [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27]) {
     totalRow.getCell(c).numFmt = currFmt;
   }
   totalRow.getCell(9).numFmt = '0.0%';
-  totalRow.getCell(21).numFmt = '#,##0';
+  totalRow.getCell(26).numFmt = '#,##0';
 
   autoFitColumns(sheet, 13, 24);
-  return { lastPnlRow, sumRow, totalGrossProfit, totalEbitda, totalNetIncome };
+  return { lastPnlRow, sumRow, totalGrossProfit, totalEbitda, totalNetIncome: totalPnlNetIncome };
 }
 
 function buildCohortsSheet(
@@ -617,6 +646,192 @@ function buildBusinessCaseSheet(
   return { npvRow, irrRow };
 }
 
+function buildBalanceSheet(
+  workbook: ExcelJS.Workbook,
+  input: ExcelExportInput,
+  currFmt: string,
+): { lastBsRow: number } {
+  const sheet = workbook.addWorksheet('Balance_Sheet', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const headers = [
+    'Month',
+    'Cash',
+    'AR',
+    'Inventory',
+    'DTA',
+    'Total Current Assets',
+    'Net PP&E',
+    'Total Assets',
+    'AP',
+    'Deferred Revenue',
+    'Short-Term Debt',
+    'Total Current Liabilities',
+    'Long-Term Debt',
+    'Total Liabilities',
+    'Paid-In Capital',
+    'Retained Earnings',
+    'Total Equity',
+    'Total L+E',
+    'Balance Check',
+  ];
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow, headers.length);
+
+  const rows = input.projection.monthlyRows;
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const m = rows[idx]!;
+    const bs = m.balanceSheet;
+    const r = idx + 2;
+
+    const row = sheet.addRow([
+      `M${m.month}`,
+      bs.cash,
+      bs.accountsReceivable,
+      bs.inventory,
+      bs.deferredTaxAsset,
+      { formula: `SUM(B${r}:E${r})`, result: bs.totalCurrentAssets },
+      bs.netPpe,
+      { formula: `F${r}+G${r}`, result: bs.totalAssets },
+      bs.accountsPayable,
+      bs.deferredRevenue,
+      bs.shortTermDebt,
+      { formula: `SUM(I${r}:K${r})`, result: bs.totalCurrentLiabilities },
+      bs.longTermDebt,
+      { formula: `L${r}+M${r}`, result: bs.totalLiabilities },
+      bs.paidInCapital,
+      bs.retainedEarnings,
+      { formula: `O${r}+P${r}`, result: bs.totalEquity },
+      { formula: `N${r}+Q${r}`, result: bs.totalLiabilitiesAndEquity },
+      { formula: `H${r}-R${r}`, result: bs.balanceCheck },
+    ]);
+    styleDataRow(row, headers.length, idx % 2 === 1);
+    for (let c = 2; c <= headers.length; c += 1) {
+      row.getCell(c).numFmt = currFmt;
+    }
+  }
+
+  const lastBsRow = 1 + rows.length;
+  const lastBs = rows[rows.length - 1]?.balanceSheet;
+  const totalRow = sheet.addRow([
+    'Ending Balance',
+    { formula: `B${lastBsRow}`, result: lastBs?.cash ?? 0 },
+    { formula: `C${lastBsRow}`, result: lastBs?.accountsReceivable ?? 0 },
+    { formula: `D${lastBsRow}`, result: lastBs?.inventory ?? 0 },
+    { formula: `E${lastBsRow}`, result: lastBs?.deferredTaxAsset ?? 0 },
+    { formula: `F${lastBsRow}`, result: lastBs?.totalCurrentAssets ?? 0 },
+    { formula: `G${lastBsRow}`, result: lastBs?.netPpe ?? 0 },
+    { formula: `H${lastBsRow}`, result: lastBs?.totalAssets ?? 0 },
+    { formula: `I${lastBsRow}`, result: lastBs?.accountsPayable ?? 0 },
+    { formula: `J${lastBsRow}`, result: lastBs?.deferredRevenue ?? 0 },
+    { formula: `K${lastBsRow}`, result: lastBs?.shortTermDebt ?? 0 },
+    { formula: `L${lastBsRow}`, result: lastBs?.totalCurrentLiabilities ?? 0 },
+    { formula: `M${lastBsRow}`, result: lastBs?.longTermDebt ?? 0 },
+    { formula: `N${lastBsRow}`, result: lastBs?.totalLiabilities ?? 0 },
+    { formula: `O${lastBsRow}`, result: lastBs?.paidInCapital ?? 0 },
+    { formula: `P${lastBsRow}`, result: lastBs?.retainedEarnings ?? 0 },
+    { formula: `Q${lastBsRow}`, result: lastBs?.totalEquity ?? 0 },
+    { formula: `R${lastBsRow}`, result: lastBs?.totalLiabilitiesAndEquity ?? 0 },
+    { formula: `H${lastBsRow + 1}-R${lastBsRow + 1}`, result: lastBs?.balanceCheck ?? 0 },
+  ]);
+  styleTotalRow(totalRow, headers.length);
+  for (let c = 2; c <= headers.length; c += 1) {
+    totalRow.getCell(c).numFmt = currFmt;
+  }
+
+  autoFitColumns(sheet, 13, 24);
+  return { lastBsRow };
+}
+
+function buildCashFlowSchedulesSheet(
+  workbook: ExcelJS.Workbook,
+  input: ExcelExportInput,
+  currFmt: string,
+): { lastCfSchedRow: number } {
+  const sheet = workbook.addWorksheet('Cash_Flow_Schedules', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const headers = [
+    'Month',
+    'Operating CF (CFO)',
+    'Investing CF (-CapEx)',
+    'Financing CF',
+    'Net Cash Flow',
+    'FCFF',
+    'FCFE',
+    'Ending Net PP&E',
+    'Ending Total Debt',
+    'Ending NOL Balance',
+    'NOL Utilized',
+  ];
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow, headers.length);
+
+  const rows = input.projection.monthlyRows;
+  let sumOcf = 0;
+  let sumCfi = 0;
+  let sumCff = 0;
+  let sumNetCf = 0;
+  let sumFcff = 0;
+  let sumFcfe = 0;
+  let sumNolUtilized = 0;
+
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const m = rows[idx]!;
+    const r = idx + 2;
+    sumOcf = roundCents(sumOcf + m.operatingCashFlow);
+    sumCfi = roundCents(sumCfi + m.investingCashFlow);
+    sumCff = roundCents(sumCff + m.financingCashFlow);
+    sumNetCf = roundCents(sumNetCf + m.netCashFlow);
+    sumFcff = roundCents(sumFcff + m.fcff);
+    sumFcfe = roundCents(sumFcfe + m.fcfe);
+    sumNolUtilized = roundCents(sumNolUtilized + m.nolUtilized);
+
+    const row = sheet.addRow([
+      `M${m.month}`,
+      m.operatingCashFlow,
+      m.investingCashFlow,
+      m.financingCashFlow,
+      { formula: `B${r}+C${r}+D${r}`, result: m.netCashFlow },
+      m.fcff,
+      m.fcfe,
+      m.balanceSheet.netPpe,
+      m.balanceSheet.totalDebt,
+      m.nolEndingBalance,
+      m.nolUtilized,
+    ]);
+    styleDataRow(row, headers.length, idx % 2 === 1);
+    for (let c = 2; c <= headers.length; c += 1) {
+      row.getCell(c).numFmt = currFmt;
+    }
+  }
+
+  const lastCfSchedRow = 1 + rows.length;
+  const lastRow = rows[rows.length - 1];
+  const totalRow = sheet.addRow([
+    'Total / Ending',
+    { formula: `SUM(B2:B${lastCfSchedRow})`, result: sumOcf },
+    { formula: `SUM(C2:C${lastCfSchedRow})`, result: sumCfi },
+    { formula: `SUM(D2:D${lastCfSchedRow})`, result: sumCff },
+    { formula: `SUM(E2:E${lastCfSchedRow})`, result: sumNetCf },
+    { formula: `SUM(F2:F${lastCfSchedRow})`, result: sumFcff },
+    { formula: `SUM(G2:G${lastCfSchedRow})`, result: sumFcfe },
+    { formula: `H${lastCfSchedRow}`, result: lastRow?.balanceSheet.netPpe ?? 0 },
+    { formula: `I${lastCfSchedRow}`, result: lastRow?.balanceSheet.totalDebt ?? 0 },
+    { formula: `J${lastCfSchedRow}`, result: lastRow?.nolEndingBalance ?? 0 },
+    { formula: `SUM(K2:K${lastCfSchedRow})`, result: sumNolUtilized },
+  ]);
+  styleTotalRow(totalRow, headers.length);
+  for (let c = 2; c <= headers.length; c += 1) {
+    totalRow.getCell(c).numFmt = currFmt;
+  }
+
+  autoFitColumns(sheet, 14, 24);
+  return { lastCfSchedRow };
+}
+
 function populateSummarySheet(
   sheet: ExcelJS.Worksheet,
   input: ExcelExportInput,
@@ -629,6 +844,8 @@ function populateSummarySheet(
     lastCapRow: number;
     npvRow: number;
     irrRow: number;
+    lastBsRow: number;
+    lastCfSchedRow: number;
   },
   currFmt: string,
 ): void {
@@ -940,6 +1157,111 @@ function populateSummarySheet(
     row.getCell(6).numFmt = '0.0%';
   }
 
+  sheet.addRow([]);
+  const corpHdr = sheet.addRow([
+    'Corporate & Credit KPIs (3-Statement)',
+    'Value',
+    'Cross-Sheet Reference / Benchmark',
+  ]);
+  styleHeaderRow(corpHdr, 3);
+
+  const cm = projection.corporateMetrics;
+  const lastBs = projection.monthlyRows[projection.monthlyRows.length - 1]?.balanceSheet;
+  const corpRows: Array<{
+    label: string;
+    value: ExcelJS.CellValue;
+    fmt: string;
+    note: string;
+  }> = [
+    {
+      label: 'Ending Total Assets',
+      value: {
+        formula: `'Balance_Sheet'!H${refs.lastBsRow}`,
+        result: lastBs?.totalAssets ?? 0,
+      },
+      fmt: currFmt,
+      note: 'Balance_Sheet Ending Total Assets',
+    },
+    {
+      label: 'Ending Total Debt',
+      value: {
+        formula: `'Balance_Sheet'!K${refs.lastBsRow}+'Balance_Sheet'!M${refs.lastBsRow}`,
+        result: cm.endingTotalDebt,
+      },
+      fmt: currFmt,
+      note: 'Balance_Sheet Short-Term + Long-Term Debt',
+    },
+    {
+      label: 'Ending Equity',
+      value: {
+        formula: `'Balance_Sheet'!Q${refs.lastBsRow}`,
+        result: lastBs?.totalEquity ?? 0,
+      },
+      fmt: currFmt,
+      note: 'Balance_Sheet Ending Total Equity',
+    },
+    {
+      label: 'Balance Sheet Variance',
+      value: {
+        formula: `MAX('Balance_Sheet'!S2:S${refs.lastBsRow})`,
+        result: cm.maxBalanceSheetVariance,
+      },
+      fmt: currFmt,
+      note: 'Max |Assets - (Liabilities + Equity)| across horizon (Target 0.00)',
+    },
+    {
+      label: 'Total CapEx',
+      value: {
+        formula: `-SUM('Cash_Flow_Schedules'!C2:C${refs.lastCfSchedRow})`,
+        result: cm.totalCapex,
+      },
+      fmt: currFmt,
+      note: 'Cash_Flow_Schedules Cumulative Maintenance + Growth CapEx',
+    },
+    {
+      label: 'Total FCFF',
+      value: {
+        formula: `SUM('Cash_Flow_Schedules'!F2:F${refs.lastCfSchedRow})`,
+        result: cm.totalFcff,
+      },
+      fmt: currFmt,
+      note: 'Cash_Flow_Schedules Cumulative Free Cash Flow to Firm',
+    },
+    {
+      label: 'DSCR (LTM)',
+      value: cm.dscr ?? 'N/A',
+      fmt: typeof cm.dscr === 'number' ? '0.00"x"' : '@',
+      note: 'Debt Service Coverage Ratio (Target >= 1.25x)',
+    },
+    {
+      label: 'Interest Coverage (LTM)',
+      value: cm.interestCoverage ?? 'N/A',
+      fmt: typeof cm.interestCoverage === 'number' ? '0.00"x"' : '@',
+      note: 'EBIT / Interest Expense (Target >= 2.00x)',
+    },
+    {
+      label: 'Current Ratio (Ending)',
+      value: cm.currentRatio ?? 'N/A',
+      fmt: typeof cm.currentRatio === 'number' ? '0.00"x"' : '@',
+      note: 'Current Assets / Current Liabilities (Target >= 1.00x)',
+    },
+    {
+      label: 'Cash Conversion Cycle (Days)',
+      value: cm.cashConversionCycleDays,
+      fmt: '#,##0.0',
+      note: 'DSO + DIO - DPO',
+    },
+  ];
+
+  for (let i = 0; i < corpRows.length; i += 1) {
+    const item = corpRows[i]!;
+    const row = sheet.addRow([item.label, item.value, item.note]);
+    styleDataRow(row, 3, i % 2 === 1);
+    row.getCell(1).font = { bold: true };
+    row.getCell(2).numFmt = item.fmt;
+    row.getCell(3).alignment = { vertical: 'middle', horizontal: 'left' };
+  }
+
   autoFitColumns(sheet, 16, 40);
 }
 
@@ -957,6 +1279,8 @@ export class ExcelJsWorkbookExporter implements ExcelWorkbookExporterPort {
     const cohortRefs = buildCohortsSheet(workbook, input, currFmt);
     const capRefs = buildCapTableSheet(workbook, input, currFmt);
     const bcRefs = buildBusinessCaseSheet(workbook, input, currFmt);
+    const bsRefs = buildBalanceSheet(workbook, input, currFmt);
+    const cfSchedRefs = buildCashFlowSchedulesSheet(workbook, input, currFmt);
 
     populateSummarySheet(
       summarySheet,
@@ -966,6 +1290,8 @@ export class ExcelJsWorkbookExporter implements ExcelWorkbookExporterPort {
         ...cohortRefs,
         ...capRefs,
         ...bcRefs,
+        ...bsRefs,
+        ...cfSchedRefs,
       },
       currFmt,
     );

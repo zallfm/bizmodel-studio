@@ -29,6 +29,7 @@ import {
   type DataTableFilterGroup,
 } from '../ui/DataTable.js';
 import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
+import { ThreeStatementPanel } from './ThreeStatementPanel.js';
 
 const DEPARTMENT_OPTIONS: SelectOption<Department>[] = [
   { value: 'R&D', label: 'R&D' },
@@ -60,6 +61,7 @@ export interface PnlCohortsWorkbenchProps {
 }
 
 type PeriodGranularity = 'monthly' | 'quarterly' | 'annual';
+type PnlSubTab = 'pnl-cohorts' | 'three-statement';
 
 const PNL_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [6, 12, 24, 36, 'all'];
 const COHORT_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [6, 12, 24, 36, 'all'];
@@ -290,7 +292,9 @@ export function PnlCohortsWorkbench({
   onModelRefreshed,
 }: PnlCohortsWorkbenchProps) {
   const cur = model.metadata.currency;
+  const [subTab, setSubTab] = useState<PnlSubTab>('pnl-cohorts');
   const [granularity, setGranularity] = useState<PeriodGranularity>('quarterly');
+  const isBalanced = projection.corporateMetrics.isBalanced;
 
   const varianceCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:variance`;
   const capTableCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:capTable`;
@@ -1117,6 +1121,59 @@ export function PnlCohortsWorkbench({
 
   return (
     <div className="space-y-4">
+      {/* Sleek Segmented Sub-Tab Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav
+          aria-label="Financial Statements & Cohorts Views"
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border"
+          style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border)' }}
+        >
+          <button
+            type="button"
+            onClick={() => setSubTab('pnl-cohorts')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            style={{
+              backgroundColor: subTab === 'pnl-cohorts' ? 'var(--bg-surface)' : 'transparent',
+              color: subTab === 'pnl-cohorts' ? 'var(--accent)' : 'var(--text-muted)',
+              boxShadow: subTab === 'pnl-cohorts' ? 'var(--shadow-card)' : 'none',
+            }}
+          >
+            <span>P&amp;L, Cohorts &amp; Cap Table</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('three-statement')}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            style={{
+              backgroundColor: subTab === 'three-statement' ? 'var(--bg-surface)' : 'transparent',
+              color: subTab === 'three-statement' ? 'var(--accent)' : 'var(--text-muted)',
+              boxShadow: subTab === 'three-statement' ? 'var(--shadow-card)' : 'none',
+            }}
+          >
+            <span>3-Statement &amp; Balance Sheet</span>
+            <span
+              className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num whitespace-nowrap"
+              style={
+                isBalanced
+                  ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
+                  : { backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)' }
+              }
+            >
+              {isBalanced ? 'BS OK' : 'BS ERR'}
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      {subTab === 'three-statement' ? (
+        <ThreeStatementPanel
+          model={model}
+          projection={projection}
+          scenario={scenario}
+          onSaveModel={onSaveModel}
+        />
+      ) : (
+        <>
       {/* 1. P&L + Cash Flow + Deferred Revenue Table */}
       <DataTable
         rows={pnlRows}
@@ -1587,6 +1644,8 @@ export function PnlCohortsWorkbench({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

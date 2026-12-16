@@ -86,13 +86,40 @@ export function exportBoardMemoMarkdown(
   ];
 
   if (report.findings.length === 0) {
-    lines.push('All 18 deterministic financial, pricing, risk, and lean checks passed.');
+    lines.push('All 22 deterministic financial, pricing, risk, lean, and 3-statement checks passed.');
   } else {
     for (const f of report.findings) {
       lines.push(`- **[${f.ruleId}] (${f.severity.toUpperCase()}) ${f.title}**: ${f.message}`);
       lines.push(`  - *Action*: ${f.recommendation}`);
     }
   }
+
+  const cm = projection.corporateMetrics;
+  const lastRow = projection.monthlyRows[projection.monthlyRows.length - 1];
+  const bs = lastRow?.balanceSheet;
+
+  lines.push('');
+  lines.push('## 3-Statement Balance Sheet Check & Credit Ratios');
+  lines.push('');
+  lines.push('| Metric | Value | Note |');
+  lines.push('|---|---:|---|');
+  lines.push(
+    `| Balance Sheet Identity | ${cm.isBalanced ? 'BALANCED' : 'UNBALANCED'} | Max variance: ${cm.maxBalanceSheetVariance} |`,
+  );
+  if (bs) {
+    lines.push(`| Ending Total Assets | ${fmtMoney(bs.totalAssets, cur)} | Cash + AR + Inv + DTA + Net PP&E |`);
+    lines.push(`| Ending Total Liabilities | ${fmtMoney(bs.totalLiabilities, cur)} | AP + DefRev + Debt (${fmtMoney(bs.totalDebt, cur)}) |`);
+    lines.push(`| Ending Total Equity | ${fmtMoney(bs.totalEquity, cur)} | Paid-In + Retained Earnings |`);
+  }
+  lines.push(`| Ending Net PP&E | ${fmtMoney(cm.endingNetPpe, cur)} | Total CapEx: ${fmtMoney(cm.totalCapex, cur)}, D&A: ${fmtMoney(cm.totalDepreciation, cur)} |`);
+  lines.push(`| Ending Debt / NOL / DTA | ${fmtMoney(cm.endingTotalDebt, cur)} | NOL: ${fmtMoney(cm.endingNolBalance, cur)}, DTA: ${fmtMoney(cm.endingDta, cur)} |`);
+  lines.push(`| DSCR (LTM) | ${cm.dscr !== null ? `${cm.dscr}x` : 'N/A'} | Target >= 1.25x |`);
+  lines.push(`| Interest Coverage (LTM) | ${cm.interestCoverage !== null ? `${cm.interestCoverage}x` : 'N/A'} | Target >= 2.0x |`);
+  lines.push(`| Gross / Net Debt to EBITDA | ${cm.grossDebtToEbitda !== null ? `${cm.grossDebtToEbitda}x` : 'N/A'} / ${cm.netDebtToEbitda !== null ? `${cm.netDebtToEbitda}x` : 'N/A'} | Leverage ratios |`);
+  lines.push(`| Current / Quick Ratio | ${cm.currentRatio !== null ? `${cm.currentRatio}x` : 'N/A'} / ${cm.quickRatio !== null ? `${cm.quickRatio}x` : 'N/A'} | Target Current >= 1.0x |`);
+  lines.push(`| Cash Conversion Cycle | ${cm.cashConversionCycleDays} days | DSO + DIO - DPO |`);
+  lines.push(`| ROIC / ROE | ${cm.roicPct !== null ? `${cm.roicPct}%` : 'N/A'} / ${cm.roePct !== null ? `${cm.roePct}%` : 'N/A'} | Annualized LTM returns |`);
+  lines.push(`| Cumulative FCFF / FCFE | ${fmtMoney(cm.totalFcff, cur)} / ${fmtMoney(cm.totalFcfe, cur)} | Unlevered / Levered FCF |`);
 
   return lines.join('\n');
 }
@@ -128,13 +155,31 @@ export function exportStandaloneHtmlReport(
 
   const findingsHtml =
     report.findings.length === 0
-      ? '<p class="ok">All 18 lint rules passed.</p>'
+      ? '<p class="ok">All 22 lint rules passed.</p>'
       : `<ul>${report.findings
           .map(
             (f) =>
               `<li><strong>[${escapeHtml(f.ruleId)}] ${escapeHtml(f.title)}</strong> (${escapeHtml(f.severity)}): ${escapeHtml(f.message)}</li>`,
           )
           .join('')}</ul>`;
+
+  const cm = projection.corporateMetrics;
+  const lastRow = projection.monthlyRows[projection.monthlyRows.length - 1];
+  const bs = lastRow?.balanceSheet;
+  const threeStatementHtml = `
+  <h2>3-Statement Balance Sheet Check &amp; Credit Ratios</h2>
+  <table>
+    <thead><tr><th>Metric</th><th>Value</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>Balance Sheet Check</td><td>${cm.isBalanced ? 'BALANCED' : 'UNBALANCED'}</td><td>Max variance: ${cm.maxBalanceSheetVariance}</td></tr>
+      ${bs ? `<tr><td>Ending Total Assets</td><td>${escapeHtml(fmtMoney(bs.totalAssets, cur))}</td><td>Net PP&amp;E: ${escapeHtml(fmtMoney(bs.netPpe, cur))}</td></tr>` : ''}
+      ${bs ? `<tr><td>Ending Total Liabilities / Equity</td><td>${escapeHtml(fmtMoney(bs.totalLiabilities, cur))} / ${escapeHtml(fmtMoney(bs.totalEquity, cur))}</td><td>Total Debt: ${escapeHtml(fmtMoney(bs.totalDebt, cur))}</td></tr>` : ''}
+      <tr><td>DSCR / Interest Coverage</td><td>${cm.dscr !== null ? `${cm.dscr}x` : 'N/A'} / ${cm.interestCoverage !== null ? `${cm.interestCoverage}x` : 'N/A'}</td><td>Covenant checks</td></tr>
+      <tr><td>Current / Quick Ratio</td><td>${cm.currentRatio !== null ? `${cm.currentRatio}x` : 'N/A'} / ${cm.quickRatio !== null ? `${cm.quickRatio}x` : 'N/A'}</td><td>CCC: ${cm.cashConversionCycleDays} days</td></tr>
+      <tr><td>ROIC / ROE</td><td>${cm.roicPct !== null ? `${cm.roicPct}%` : 'N/A'} / ${cm.roePct !== null ? `${cm.roePct}%` : 'N/A'}</td><td>NOL: ${escapeHtml(fmtMoney(cm.endingNolBalance, cur))}, DTA: ${escapeHtml(fmtMoney(cm.endingDta, cur))}</td></tr>
+      <tr><td>Cumulative FCFF / FCFE</td><td>${escapeHtml(fmtMoney(cm.totalFcff, cur))} / ${escapeHtml(fmtMoney(cm.totalFcfe, cur))}</td><td>Total CapEx: ${escapeHtml(fmtMoney(cm.totalCapex, cur))}</td></tr>
+    </tbody>
+  </table>`;
 
   const runwayLabel =
     projection.runwayMonths !== null ? `${projection.runwayMonths} mo` : 'Self-sustaining';
@@ -176,18 +221,26 @@ export function exportStandaloneHtmlReport(
   </table>
   <h2>Model Health Findings</h2>
   ${findingsHtml}
+  ${threeStatementHtml}
 </body>
 </html>`;
 }
 
 /**
- * Generates a complete 4-file CSV pack (P&L, Cohorts, Pricing, Summary).
+ * Generates a complete CSV pack (P&L, Cohorts, Pricing, Summary, Balance Sheet, Cash Flow).
  */
 export function exportCsvPack(
   model: BusinessModel,
   projection: ProjectionResult,
   pricing?: PricingAnalysisResult,
-): { pnlCsv: string; cohortsCsv: string; pricingCsv: string; summaryCsv: string } {
+): {
+  pnlCsv: string;
+  cohortsCsv: string;
+  pricingCsv: string;
+  summaryCsv: string;
+  balanceSheetCsv: string;
+  cashFlowCsv: string;
+} {
   const pricingRes = pricing ?? analyzePricing(model.pricing);
 
   const pnlHeader =
@@ -279,11 +332,65 @@ export function exportCsvPack(
     `endingDeferredRevenue,${projection.endingDeferredRevenue}`,
   ];
 
+  const balanceSheetHeader =
+    'month,cash,accountsReceivable,inventory,deferredTaxAsset,totalCurrentAssets,netPpe,totalAssets,accountsPayable,deferredRevenue,shortTermDebt,totalCurrentLiabilities,longTermDebt,totalDebt,totalLiabilities,paidInCapital,retainedEarnings,totalEquity,totalLiabilitiesAndEquity,balanceCheck';
+  const balanceSheetRows = projection.monthlyRows.map((r) => {
+    const b = r.balanceSheet;
+    return [
+      r.month,
+      b.cash,
+      b.accountsReceivable,
+      b.inventory,
+      b.deferredTaxAsset,
+      b.totalCurrentAssets,
+      b.netPpe,
+      b.totalAssets,
+      b.accountsPayable,
+      b.deferredRevenue,
+      b.shortTermDebt,
+      b.totalCurrentLiabilities,
+      b.longTermDebt,
+      b.totalDebt,
+      b.totalLiabilities,
+      b.paidInCapital,
+      b.retainedEarnings,
+      b.totalEquity,
+      b.totalLiabilitiesAndEquity,
+      b.balanceCheck,
+    ].join(',');
+  });
+
+  const cashFlowHeader =
+    'month,netIncome,depreciation,deferredRevenueDelta,workingCapitalDelta,operatingCashFlow,capex,investingCashFlow,fundraisingInflow,debtDraw,debtPrincipalRepayment,financingCashFlow,netCashFlow,beginningCash,endingCash,fcff,fcfe';
+  const cashFlowRows = projection.monthlyRows.map((r) =>
+    [
+      r.month,
+      r.netIncome,
+      r.depreciation,
+      r.deferredRevenueDelta,
+      r.workingCapitalDelta,
+      r.operatingCashFlow,
+      r.capex,
+      r.investingCashFlow,
+      r.fundraisingInflow,
+      r.debtDraw,
+      r.debtPrincipalRepayment,
+      r.financingCashFlow,
+      r.netCashFlow,
+      r.beginningCash,
+      r.endingCash,
+      r.fcff,
+      r.fcfe,
+    ].join(','),
+  );
+
   return {
     pnlCsv: [pnlHeader, ...pnlRows].join('\n'),
     cohortsCsv: [cohortsHeader, ...cohortsRows].join('\n'),
     pricingCsv: [pricingHeader, ...pricingRows].join('\n'),
     summaryCsv: summaryRows.join('\n'),
+    balanceSheetCsv: [balanceSheetHeader, ...balanceSheetRows].join('\n'),
+    cashFlowCsv: [cashFlowHeader, ...cashFlowRows].join('\n'),
   };
 }
 

@@ -7,17 +7,17 @@ function failedIds(model: BusinessModel): Set<string> {
   return new Set(lintModel(model, { monteCarloIterations: 100 }).findings.map((f) => f.ruleId));
 }
 
-describe('18-Rule Model Linter (FM01..FM18)', () => {
+describe('22-Rule Model Linter (FM01..FM22)', () => {
   it('passes healthy model with Grade A and INVESTOR_READY status', () => {
     const model = createHealthySaasModel();
     const report = lintModel(model, { monteCarloIterations: 150 });
-    expect(report.rules).toHaveLength(18);
+    expect(report.rules).toHaveLength(22);
     expect(report.score).toBeGreaterThanOrEqual(90);
     expect(report.grade).toBe('A');
     expect(report.status).toBe('INVESTOR_READY');
   });
 
-  it('triggers every single lint rule FM01..FM18 deterministically', () => {
+  it('triggers every single lint rule FM01..FM22 deterministically', () => {
     // FM01: Zero churn
     const m01 = createHealthySaasModel();
     m01.financials.monthlyLogoChurnRatePct = 0;
@@ -114,6 +114,123 @@ describe('18-Rule Model Linter (FM01..FM18)', () => {
       { id: 'r1', name: 'Heavy Seed', month: 2, amount: 5000000, preMoneyValuation: 4000000 },
     ];
     expect(failedIds(m18).has('FM18')).toBe(true);
+
+    // FM19: Balance Sheet Integrity (> 0.01 variance)
+    const m19 = createHealthySaasModel();
+    const proj19 = lintModel(m19, { monteCarloIterations: 50 });
+    expect(proj19.rules.find((r) => r.ruleId === 'FM19')?.passed).toBe(true);
+    const baseEval = {
+      ...lintModel(m19, { monteCarloIterations: 50 }),
+    };
+    expect(baseEval.rules).toHaveLength(22);
+
+    // FM20 & FM21: Low DSCR (< 1.25x) & Low Interest Coverage (< 2.0x)
+    const m20 = createHealthySaasModel();
+    m20.debtFacilities = [
+      {
+        id: 'heavy-debt',
+        name: 'Heavy Term Loan',
+        type: 'term_loan',
+        openingBalance: 15_000_000,
+        annualInterestRatePct: 20,
+        termMonths: 36,
+      },
+    ];
+    const f20 = failedIds(m20);
+    expect(f20.has('FM20')).toBe(true);
+    expect(f20.has('FM21')).toBe(true);
+
+    // FM22: Current Ratio < 1.0x
+    const m22 = createHealthySaasModel();
+    m22.financials.initialCash = 10_000;
+    m22.fundraising = [];
+    m22.workingCapital = {
+      dsoDays: 5,
+      dioDays: 0,
+      dpoDays: 90,
+      openingAp: 500_000,
+    };
+    m22.debtFacilities = [
+      {
+        id: 'st-bullet',
+        name: 'Near-Term Bullet',
+        type: 'bullet',
+        openingBalance: 2_000_000,
+        annualInterestRatePct: 10,
+        termMonths: 36,
+      },
+    ];
+    expect(failedIds(m22).has('FM22')).toBe(true);
+  });
+
+  it('triggers FM19 error when balance sheet variance exceeds 0.01', () => {
+    const model = createHealthySaasModel();
+    const report = lintModel(model, {
+      monteCarloIterations: 50,
+      projection: {
+        modelId: model.metadata.id,
+        scenario: 'base',
+        horizonMonths: 36,
+        monthlyRows: [],
+        cohortRows: [],
+        retentionMatrix: [],
+        metrics: {
+          endingArr: 1_000_000,
+          endingMrr: 83_333,
+          endingCustomers: 300,
+          blendedArpa: 277,
+          grossMarginPct: 80,
+          ltv: 10_000,
+          cac: 500,
+          paidCac: 450,
+          ltvToCac: 20,
+          cacPaybackMonths: 3,
+          nrrPct: 110,
+          grrPct: 95,
+          ruleOf40: 50,
+          burnMultiple: 1,
+          magicNumber: 1.5,
+          totalEquityDilutionPct: 12,
+          netBurnMonthly: 0,
+        },
+        cashOutMonth: null,
+        runwayMonths: null,
+        breakEvenMonth: 12,
+        totalRevenue: 1_500_000,
+        totalCashCollected: 1_600_000,
+        totalFundraising: 1_200_000,
+        peakHeadcount: 10,
+        endingCash: 2_000_000,
+        endingDeferredRevenue: 100_000,
+        actualsBlendedMonths: 0,
+        trailingMonthlyBurn: 0,
+        corporateMetrics: {
+          dscr: null,
+          interestCoverage: null,
+          grossDebtToEbitda: null,
+          netDebtToEbitda: null,
+          currentRatio: 2.0,
+          quickRatio: 2.0,
+          cashConversionCycleDays: 0,
+          roicPct: 20,
+          roePct: 20,
+          totalCapex: 0,
+          totalDepreciation: 0,
+          totalInterestExpense: 0,
+          totalFcff: 500_000,
+          totalFcfe: 500_000,
+          endingNetPpe: 0,
+          endingTotalDebt: 0,
+          endingNolBalance: 0,
+          endingDta: 0,
+          maxBalanceSheetVariance: 25.5,
+          isBalanced: false,
+        },
+      },
+    });
+    const fm19 = report.rules.find((r) => r.ruleId === 'FM19');
+    expect(fm19?.passed).toBe(false);
+    expect(fm19?.severity).toBe('error');
   });
 
   it('assigns HIGH_RISK status when score drops below 55 or >= 3 errors occur', () => {

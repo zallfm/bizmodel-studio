@@ -307,10 +307,62 @@ export function createCliProgram(): Command {
       }
     });
 
+  // statements
+  program
+    .command('statements <model>')
+    .description('Display integrated 3-statement summary, Balance Sheet check, and Credit Ratios')
+    .option('-s, --scenario <scenario>', 'Scenario: bear | base | bull', 'base')
+    .option('--blend-actuals', 'Blend recorded monthly actuals into forecast (Rolling Reforecast)')
+    .option('--json', 'Output JSON')
+    .action(
+      async (
+        target: string,
+        opts: { scenario: ScenarioName; blendActuals?: boolean; json?: boolean },
+        cmd: Command,
+      ) => {
+        const ctx = getCtxFromCommand(cmd);
+        const { model } = await resolveModelTarget(ctx, target);
+        const projection = evaluateModel(model, {
+          scenario: opts.scenario,
+          overrides: opts.blendActuals ? { blendActuals: true } : undefined,
+        });
+        if (opts.json) {
+          printJson({
+            modelId: model.metadata.id,
+            scenario: projection.scenario,
+            currency: model.metadata.currency,
+            horizonMonths: projection.horizonMonths,
+            corporateMetrics: projection.corporateMetrics,
+            monthlyRows: projection.monthlyRows,
+          });
+          return;
+        }
+        const cm = projection.corporateMetrics;
+        const lastRow = projection.monthlyRows[projection.monthlyRows.length - 1];
+        const bs = lastRow?.balanceSheet;
+        const cur = model.metadata.currency;
+        const lines = [
+          `3-Statement & Credit Summary: ${model.metadata.name} (${model.metadata.id}) [${projection.scenario.toUpperCase()}, ${cur}]`,
+          `Balance Check: ${cm.isBalanced ? 'BALANCED' : 'UNBALANCED'} (max variance: ${cm.maxBalanceSheetVariance})`,
+          `DSCR: ${cm.dscr !== null ? `${cm.dscr}x` : 'N/A'} | Interest Coverage: ${cm.interestCoverage !== null ? `${cm.interestCoverage}x` : 'N/A'} | Current Ratio: ${cm.currentRatio !== null ? `${cm.currentRatio}x` : 'N/A'}`,
+          `Net Debt / EBITDA: ${cm.netDebtToEbitda !== null ? `${cm.netDebtToEbitda}x` : 'N/A'} | Gross Debt / EBITDA: ${cm.grossDebtToEbitda !== null ? `${cm.grossDebtToEbitda}x` : 'N/A'}`,
+          `ROIC: ${cm.roicPct !== null ? `${cm.roicPct}%` : 'N/A'} | ROE: ${cm.roePct !== null ? `${cm.roePct}%` : 'N/A'} | CCC: ${cm.cashConversionCycleDays} days`,
+          `Ending Net PP&E: ${cm.endingNetPpe} | Ending Total Debt: ${cm.endingTotalDebt} | Ending NOL: ${cm.endingNolBalance} (DTA: ${cm.endingDta})`,
+          `Cumulative CapEx: ${cm.totalCapex} | D&A: ${cm.totalDepreciation} | FCFF: ${cm.totalFcff} | FCFE: ${cm.totalFcfe}`,
+        ];
+        if (bs) {
+          lines.push(
+            `Ending Balance Sheet (M${projection.horizonMonths}): Assets=${bs.totalAssets} | Liabilities=${bs.totalLiabilities} | Equity=${bs.totalEquity}`,
+          );
+        }
+        process.stdout.write(lines.join('\n') + '\n');
+      },
+    );
+
   // 3. lint
   program
     .command('lint <model>')
-    .description('Run 18-rule financial model linter (FM01-FM18) with CI fail gate')
+    .description('Run 22-rule financial model linter (FM01-FM22) with CI fail gate')
     .option('--fail-under <score>', 'Minimum required lint score (0-100)')
     .option('--iterations <n>', 'Monte Carlo iterations for FM15', '250')
     .option('--seed <n>', 'PRNG seed', '42')
@@ -723,6 +775,8 @@ export function createCliProgram(): Command {
             files['cohorts.csv'] = pack.cohortsCsv;
             files['pricing.csv'] = pack.pricingCsv;
             files['summary.csv'] = pack.summaryCsv;
+            files['balance-sheet.csv'] = pack.balanceSheetCsv;
+            files['cash-flow.csv'] = pack.cashFlowCsv;
             break;
           }
           case 'specforge': {

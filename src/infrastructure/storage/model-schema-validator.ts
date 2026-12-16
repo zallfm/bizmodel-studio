@@ -172,6 +172,57 @@ const MonthlyActualSchema = z.object({
   endingCash: z.number().finite(),
 });
 
+const WorkingCapitalConfigSchema = z.object({
+  dsoDays: z.number().finite().min(0),
+  dioDays: z.number().finite().min(0),
+  dpoDays: z.number().finite().min(0),
+  openingAr: z.number().finite().min(0).optional(),
+  openingInventory: z.number().finite().min(0).optional(),
+  openingAp: z.number().finite().min(0).optional(),
+});
+
+const GrowthCapexEventSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  month: z.number().int().min(1),
+  amount: z.number().finite().min(0),
+  usefulLifeMonths: z.number().int().min(1),
+});
+
+const CapexConfigSchema = z.object({
+  openingNetPpe: z.number().finite().min(0).optional(),
+  openingPpeRemainingMonths: z.number().int().min(1).optional(),
+  maintenanceCapexPctOfRevenue: z.number().finite().min(0).max(100).optional(),
+  fixedMonthlyMaintenanceCapex: z.number().finite().min(0).optional(),
+  defaultUsefulLifeMonths: z.number().int().min(1).optional(),
+  depreciationMethod: z.enum(['straight_line', 'declining_balance']).optional(),
+  growthCapexEvents: z.array(GrowthCapexEventSchema).optional(),
+});
+
+const DebtFacilitySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  type: z.enum(['term_loan', 'bullet', 'revolver']),
+  openingBalance: z.number().finite().min(0).optional(),
+  drawMonth: z.number().int().min(0).optional(),
+  principalAmount: z.number().finite().min(0).optional(),
+  annualInterestRatePct: z.number().finite().min(0).max(100),
+  termMonths: z.number().int().min(1).optional(),
+  gracePeriodMonths: z.number().int().min(0).optional(),
+  amortizationType: z.enum(['straight_line', 'annuity']).optional(),
+  revolverLimit: z.number().finite().min(0).optional(),
+  minimumCashBuffer: z.number().finite().min(0).optional(),
+});
+
+const TaxNolConfigSchema = z.object({
+  regime: z.enum(['indonesia_psak46', 'us_tcja', 'custom']).optional(),
+  openingNolBalance: z.number().finite().min(0).optional(),
+  nolUtilizationCapPct: z.number().finite().min(0).max(100).optional(),
+  nolExpiryMonths: z.number().int().min(1).nullable().optional(),
+  recognizeDta: z.boolean().optional(),
+  cashInterestRatePct: z.number().finite().min(0).max(100).optional(),
+});
+
 export const BusinessModelSchema: z.ZodType<BusinessModel, z.ZodTypeDef, unknown> = z.object({
   schemaVersion: z.literal('1.0'),
   metadata: z.object({
@@ -256,6 +307,11 @@ export const BusinessModelSchema: z.ZodType<BusinessModel, z.ZodTypeDef, unknown
     experiments: z.array(ExperimentRecordSchema),
   }),
   actuals: z.array(MonthlyActualSchema).optional(),
+  workingCapital: WorkingCapitalConfigSchema.optional(),
+  capex: CapexConfigSchema.optional(),
+  debtFacilities: z.array(DebtFacilitySchema).optional(),
+  taxConfig: TaxNolConfigSchema.optional(),
+  openingRetainedEarnings: z.number().finite().optional(),
 });
 
 export const DriverOverridesSchema: z.ZodType<DriverOverrides, z.ZodTypeDef, unknown> =

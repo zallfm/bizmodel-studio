@@ -276,6 +276,68 @@ export function convertModelCurrency(
       }))
     : undefined;
 
+  const scaledWorkingCapital = model.workingCapital
+    ? {
+        ...model.workingCapital,
+        ...(model.workingCapital.openingAr !== undefined
+          ? { openingAr: scaleVal(model.workingCapital.openingAr) }
+          : {}),
+        ...(model.workingCapital.openingInventory !== undefined
+          ? { openingInventory: scaleVal(model.workingCapital.openingInventory) }
+          : {}),
+        ...(model.workingCapital.openingAp !== undefined
+          ? { openingAp: scaleVal(model.workingCapital.openingAp) }
+          : {}),
+      }
+    : undefined;
+
+  const scaledCapex = model.capex
+    ? {
+        ...model.capex,
+        ...(model.capex.openingNetPpe !== undefined
+          ? { openingNetPpe: scaleVal(model.capex.openingNetPpe) }
+          : {}),
+        ...(model.capex.fixedMonthlyMaintenanceCapex !== undefined
+          ? { fixedMonthlyMaintenanceCapex: scaleVal(model.capex.fixedMonthlyMaintenanceCapex) }
+          : {}),
+        ...(model.capex.growthCapexEvents !== undefined
+          ? {
+              growthCapexEvents: model.capex.growthCapexEvents.map((ev) => ({
+                ...ev,
+                amount: scaleVal(ev.amount),
+              })),
+            }
+          : {}),
+      }
+    : undefined;
+
+  const scaledDebtFacilities = model.debtFacilities
+    ? model.debtFacilities.map((fac) => ({
+        ...fac,
+        ...(fac.openingBalance !== undefined
+          ? { openingBalance: scaleVal(fac.openingBalance) }
+          : {}),
+        ...(fac.principalAmount !== undefined
+          ? { principalAmount: scaleVal(fac.principalAmount) }
+          : {}),
+        ...(fac.revolverLimit !== undefined
+          ? { revolverLimit: scaleVal(fac.revolverLimit) }
+          : {}),
+        ...(fac.minimumCashBuffer !== undefined
+          ? { minimumCashBuffer: scaleVal(fac.minimumCashBuffer) }
+          : {}),
+      }))
+    : undefined;
+
+  const scaledTaxConfig = model.taxConfig
+    ? {
+        ...model.taxConfig,
+        ...(model.taxConfig.openingNolBalance !== undefined
+          ? { openingNolBalance: scaleVal(model.taxConfig.openingNolBalance) }
+          : {}),
+      }
+    : undefined;
+
   return {
     ...model,
     metadata: {
@@ -296,5 +358,12 @@ export function convertModelCurrency(
     uncertainties: scaledUncertainties,
     businessCase: scaledBusinessCase,
     ...(scaledActuals !== undefined ? { actuals: scaledActuals } : {}),
+    ...(scaledWorkingCapital !== undefined ? { workingCapital: scaledWorkingCapital } : {}),
+    ...(scaledCapex !== undefined ? { capex: scaledCapex } : {}),
+    ...(scaledDebtFacilities !== undefined ? { debtFacilities: scaledDebtFacilities } : {}),
+    ...(scaledTaxConfig !== undefined ? { taxConfig: scaledTaxConfig } : {}),
+    ...(model.openingRetainedEarnings !== undefined
+      ? { openingRetainedEarnings: scaleVal(model.openingRetainedEarnings) }
+      : {}),
   };
 }

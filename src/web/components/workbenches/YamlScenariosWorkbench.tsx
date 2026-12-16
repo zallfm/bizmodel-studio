@@ -604,7 +604,7 @@ export function YamlScenariosWorkbench({
               [
                 ['memo', 'BOARD_MEMO.md'],
                 ['html', 'HTML Report'],
-                ['csv', '4-File CSV Pack'],
+                ['csv', '6-File CSV Pack'],
                 ['specforge', 'SpecForge Bridge'],
                 ['mermaid', 'Mermaid Graph'],
               ] as [ExportFormatKey, string][]

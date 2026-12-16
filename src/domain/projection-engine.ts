@@ -10,12 +10,20 @@ import { runCohortEngine } from './cohort-engine.js';
 import { roundCents } from './financial-math.js';
 import { calculateMonthlyPayroll } from './headcount-engine.js';
 import { analyzeTierPricing } from './pricing-engine.js';
+import {
+  DebtScheduleTracker,
+  NolTaxTracker,
+  PpeDepreciationTracker,
+  WorkingCapitalTracker,
+} from './three-statement-schedules.js';
 import type {
   BusinessModel,
   CohortRetentionRow,
   CohortRow,
+  CorporateCreditMetrics,
   DriverOverrides,
   MonthlyActual,
+  MonthlyBalanceSheetRow,
   MonthlyFinancialRow,
   ProjectionResult,
   SaasBoardMetrics,
@@ -179,6 +187,30 @@ export function evaluateModel(
   const taxRate = Math.min(Math.max((fin.taxRatePct ?? 0) / 100, 0), 1);
   const opexMult = mult.opexMultiplier;
 
+  const wcTracker = new WorkingCapitalTracker(effectiveModel.workingCapital);
+  const ppeTracker = new PpeDepreciationTracker(effectiveModel.capex);
+  const debtTracker = new DebtScheduleTracker(effectiveModel.debtFacilities);
+  const hasTaxConfig = effectiveModel.taxConfig !== undefined;
+  const nolTracker = hasTaxConfig ? new NolTaxTracker(effectiveModel.taxConfig, taxRate) : null;
+  const cashInterestRatePct = Math.max(0, effectiveModel.taxConfig?.cashInterestRatePct ?? 0);
+
+  // Opening Balance Sheet (t = 0)
+  const openingDta = nolTracker ? nolTracker.openingDta : 0;
+  const openingAssets = roundCents(
+    prevEndingCash +
+      wcTracker.openingAr +
+      wcTracker.openingInventory +
+      openingDta +
+      ppeTracker.openingNetPpe,
+  );
+  const openingLiabilities = roundCents(wcTracker.openingAp + debtTracker.openingTotalDebt);
+  let retainedEarnings = roundCents(effectiveModel.openingRetainedEarnings ?? 0);
+  let paidInCapital = roundCents(openingAssets - openingLiabilities - retainedEarnings);
+  const openingTotalEquity = roundCents(paidInCapital + retainedEarnings);
+  const openingInvestedCapital = roundCents(
+    debtTracker.openingTotalDebt + openingTotalEquity - prevEndingCash,
+  );
+
   // Phase 1: Actuals Months 1..K (if blendActuals === true and contiguous actuals exist)
   for (let m = 1; m <= actualsBlendedMonths; m += 1) {
     const act = actualByMonth.get(m)!;
@@ -214,15 +246,97 @@ export function evaluateModel(
       plannedGa,
     );
 
+    const wc = wcTracker.step(revenue, cogs);
+    const ppe = ppeTracker.step(m, revenue);
+    const debtPre = debtTracker.stepNonRevolver(m);
+    const debtSplit = debtTracker.getDebtSplit(m);
+
     const ebitda = roundCents(grossProfit - totalOpex);
-    const taxes = ebitda > 0 ? roundCents(ebitda * taxRate) : 0;
-    const netIncome = roundCents(ebitda - taxes);
+    const ebitdaMarginPct = revenue > 0 ? roundCents((ebitda / revenue) * 100) : 0;
+    const depreciation = ppe.depreciation;
+    const ebit = roundCents(ebitda - depreciation);
+    const interestExpense = debtPre.interestExpense;
+    const beginningCash = prevEndingCash;
+    const interestIncome =
+      cashInterestRatePct > 0 && beginningCash > 0
+        ? roundCents(beginningCash * (cashInterestRatePct / 100 / 12))
+        : 0;
+    const ebt = roundCents(ebit - interestExpense + interestIncome);
+
+    let currentTax = 0;
+    let deferredTaxBenefit = 0;
+    let nolGenerated = 0;
+    let nolUtilized = 0;
+    let nolExpired = 0;
+    let nolEndingBalance = 0;
+    let endingDta = 0;
+
+    if (nolTracker) {
+      const taxStep = nolTracker.step(m, ebt);
+      currentTax = taxStep.currentTax;
+      deferredTaxBenefit = taxStep.deferredTaxBenefit;
+      nolGenerated = taxStep.nolGenerated;
+      nolUtilized = taxStep.nolUtilized;
+      nolExpired = taxStep.nolExpired;
+      nolEndingBalance = taxStep.nolEndingBalance;
+      endingDta = taxStep.endingDta;
+    } else {
+      currentTax = ebt > 0 ? roundCents(ebt * taxRate) : 0;
+    }
+
+    const taxes = roundCents(currentTax - deferredTaxBenefit);
+    const netIncome = roundCents(ebt - currentTax + deferredTaxBenefit);
 
     const fundraisingInflow = fundraisingByMonth.get(m) ?? 0;
-    const beginningCash = prevEndingCash;
+    const debtDraw = debtPre.nonRevolverDraw;
+    const debtPrincipalRepayment = debtPre.nonRevolverRepayment;
+    const investingCashFlow = roundCents(-ppe.capex);
+    const financingCashFlow = roundCents(fundraisingInflow + debtDraw - debtPrincipalRepayment);
     const endingCash = roundCents(act.endingCash);
     const netCashFlow = roundCents(endingCash - beginningCash);
-    const operatingCashFlow = roundCents(netCashFlow - fundraisingInflow);
+    const operatingCashFlow = roundCents(netCashFlow - investingCashFlow - financingCashFlow);
+
+    paidInCapital = roundCents(paidInCapital + fundraisingInflow);
+    const totalCurrentAssets = roundCents(
+      endingCash + wc.accountsReceivable + wc.inventory + endingDta,
+    );
+    const totalAssets = roundCents(totalCurrentAssets + ppe.endingNetPpe);
+    const totalCurrentLiabilities = roundCents(wc.accountsPayable + debtSplit.shortTermDebt);
+    const totalLiabilities = roundCents(totalCurrentLiabilities + debtSplit.longTermDebt);
+    // In blended actuals months, endingCash is authoritative; reconcile Retained Earnings to implied book equity
+    retainedEarnings = roundCents(totalAssets - totalLiabilities - paidInCapital);
+    const totalEquity = roundCents(paidInCapital + retainedEarnings);
+    const totalLiabilitiesAndEquity = roundCents(totalLiabilities + totalEquity);
+    const balanceCheck = roundCents(totalAssets - totalLiabilitiesAndEquity);
+
+    const balanceSheet: MonthlyBalanceSheetRow = {
+      cash: endingCash,
+      accountsReceivable: wc.accountsReceivable,
+      inventory: wc.inventory,
+      deferredTaxAsset: endingDta,
+      totalCurrentAssets,
+      netPpe: ppe.endingNetPpe,
+      totalAssets,
+      accountsPayable: wc.accountsPayable,
+      deferredRevenue: 0,
+      shortTermDebt: debtSplit.shortTermDebt,
+      totalCurrentLiabilities,
+      longTermDebt: debtSplit.longTermDebt,
+      totalDebt: debtSplit.totalDebt,
+      totalLiabilities,
+      paidInCapital,
+      retainedEarnings,
+      totalEquity,
+      totalLiabilitiesAndEquity,
+      balanceCheck,
+    };
+
+    const fcff = roundCents(
+      ebit - Math.max(0, ebit) * taxRate + depreciation - ppe.capex - wc.deltaNwc,
+    );
+    const fcfe = roundCents(
+      operatingCashFlow + investingCashFlow + debtDraw - debtPrincipalRepayment,
+    );
 
     if (cashOutMonth === null && (endingCash < 0 || (endingCash === 0 && (beginningCash > 0 || operatingCashFlow < 0)))) {
       cashOutMonth = m;
@@ -299,13 +413,36 @@ export function evaluateModel(
       headcount: payroll.totalHeadcount,
       headcountByDept: payroll.headcountByDept,
       ebitda,
+      depreciation,
+      ebit,
+      interestExpense,
+      interestIncome,
+      ebitdaMarginPct,
+      ebt,
+      currentTax,
+      deferredTaxBenefit,
+      nolGenerated,
+      nolUtilized,
+      nolExpired,
+      nolEndingBalance,
       taxes,
       netIncome,
+      capex: ppe.capex,
+      maintenanceCapex: ppe.maintenanceCapex,
+      growthCapex: ppe.growthCapex,
+      workingCapitalDelta: wc.deltaNwc,
       operatingCashFlow,
+      investingCashFlow,
       fundraisingInflow,
+      debtDraw,
+      debtPrincipalRepayment,
+      financingCashFlow,
       beginningCash,
       netCashFlow,
       endingCash,
+      fcff,
+      fcfe,
+      balanceSheet,
     });
 
     totalRevenue = roundCents(totalRevenue + revenue);
@@ -373,15 +510,132 @@ export function evaluateModel(
       );
       const totalOpex = roundCents(rdOpex + smOpex + gaOpex);
 
-      const ebitda = roundCents(grossProfit - totalOpex);
-      const taxes = ebitda > 0 ? roundCents(ebitda * taxRate) : 0;
-      const netIncome = roundCents(ebitda - taxes);
+      const wc = wcTracker.step(revenue, cogs);
+      const ppe = ppeTracker.step(m, revenue);
+      const debtPre = debtTracker.stepNonRevolver(m);
 
-      const operatingCashFlow = roundCents(netIncome + cohort.deferredRevenueDelta);
-      const fundraisingInflow = fundraisingByMonth.get(m) ?? 0;
+      const ebitda = roundCents(grossProfit - totalOpex);
+      const ebitdaMarginPct = revenue > 0 ? roundCents((ebitda / revenue) * 100) : 0;
+      const depreciation = ppe.depreciation;
+      const ebit = roundCents(ebitda - depreciation);
+      const interestExpense = debtPre.interestExpense;
       const beginningCash = prevEndingCash;
-      const netCashFlow = roundCents(operatingCashFlow + fundraisingInflow);
+      const interestIncome =
+        cashInterestRatePct > 0 && beginningCash > 0
+          ? roundCents(beginningCash * (cashInterestRatePct / 100 / 12))
+          : 0;
+      const ebt = roundCents(ebit - interestExpense + interestIncome);
+
+      let currentTax = 0;
+      let deferredTaxBenefit = 0;
+      let nolGenerated = 0;
+      let nolUtilized = 0;
+      let nolExpired = 0;
+      let nolEndingBalance = 0;
+      let endingDta = 0;
+      let deltaDta = 0;
+
+      if (nolTracker) {
+        const taxStep = nolTracker.step(m, ebt);
+        currentTax = taxStep.currentTax;
+        deferredTaxBenefit = taxStep.deferredTaxBenefit;
+        nolGenerated = taxStep.nolGenerated;
+        nolUtilized = taxStep.nolUtilized;
+        nolExpired = taxStep.nolExpired;
+        nolEndingBalance = taxStep.nolEndingBalance;
+        endingDta = taxStep.endingDta;
+        deltaDta = taxStep.deltaDta;
+      } else {
+        currentTax = ebt > 0 ? roundCents(ebt * taxRate) : 0;
+      }
+
+      const taxes = roundCents(currentTax - deferredTaxBenefit);
+      const netIncome = roundCents(ebt - currentTax + deferredTaxBenefit);
+
+      const operatingCashFlow = roundCents(
+        netIncome +
+          depreciation +
+          cohort.deferredRevenueDelta -
+          wc.deltaAr -
+          wc.deltaInv -
+          deltaDta +
+          wc.deltaAp,
+      );
+      const investingCashFlow = roundCents(-ppe.capex);
+      const fundraisingInflow = fundraisingByMonth.get(m) ?? 0;
+      const preRevolverEndingCash = roundCents(
+        beginningCash +
+          operatingCashFlow +
+          investingCashFlow +
+          fundraisingInflow +
+          debtPre.nonRevolverDraw -
+          debtPre.nonRevolverRepayment,
+      );
+      const revStep = debtTracker.stepRevolver(preRevolverEndingCash, m);
+
+      const debtDraw = roundCents(debtPre.nonRevolverDraw + revStep.revolverDraw);
+      const debtPrincipalRepayment = roundCents(
+        debtPre.nonRevolverRepayment + revStep.revolverRepayment,
+      );
+      const financingCashFlow = roundCents(fundraisingInflow + debtDraw - debtPrincipalRepayment);
+      const netCashFlow = roundCents(operatingCashFlow + investingCashFlow + financingCashFlow);
       const endingCash = roundCents(beginningCash + netCashFlow);
+
+      paidInCapital = roundCents(paidInCapital + fundraisingInflow);
+      retainedEarnings = roundCents(retainedEarnings + netIncome);
+
+      const totalCurrentAssets = roundCents(
+        endingCash + wc.accountsReceivable + wc.inventory + endingDta,
+      );
+      const totalAssets = roundCents(totalCurrentAssets + ppe.endingNetPpe);
+      const totalCurrentLiabilities = roundCents(
+        wc.accountsPayable + cohort.endingDeferredRevenue + revStep.shortTermDebt,
+      );
+      const totalLiabilities = roundCents(totalCurrentLiabilities + revStep.longTermDebt);
+      const totalEquity = roundCents(paidInCapital + retainedEarnings);
+      const totalLiabilitiesAndEquity = roundCents(totalLiabilities + totalEquity);
+      const balanceCheck = roundCents(totalAssets - totalLiabilitiesAndEquity);
+
+      const balanceSheet: MonthlyBalanceSheetRow = {
+        cash: endingCash,
+        accountsReceivable: wc.accountsReceivable,
+        inventory: wc.inventory,
+        deferredTaxAsset: endingDta,
+        totalCurrentAssets,
+        netPpe: ppe.endingNetPpe,
+        totalAssets,
+        accountsPayable: wc.accountsPayable,
+        deferredRevenue: cohort.endingDeferredRevenue,
+        shortTermDebt: revStep.shortTermDebt,
+        totalCurrentLiabilities,
+        longTermDebt: revStep.longTermDebt,
+        totalDebt: revStep.totalDebt,
+        totalLiabilities,
+        paidInCapital,
+        retainedEarnings,
+        totalEquity,
+        totalLiabilitiesAndEquity,
+        balanceCheck,
+      };
+
+      const fcff = roundCents(
+        ebit -
+          Math.max(0, ebit) * taxRate +
+          depreciation -
+          ppe.capex -
+          wc.deltaNwc +
+          cohort.deferredRevenueDelta,
+      );
+      const fcfe = roundCents(
+        netIncome +
+          depreciation -
+          ppe.capex -
+          wc.deltaNwc +
+          cohort.deferredRevenueDelta -
+          deltaDta +
+          debtDraw -
+          debtPrincipalRepayment,
+      );
 
       if (cashOutMonth === null && (endingCash < 0 || (endingCash === 0 && (beginningCash > 0 || operatingCashFlow < 0)))) {
         cashOutMonth = m;
@@ -420,13 +674,36 @@ export function evaluateModel(
         headcount: payroll.totalHeadcount,
         headcountByDept: payroll.headcountByDept,
         ebitda,
+        depreciation,
+        ebit,
+        interestExpense,
+        interestIncome,
+        ebitdaMarginPct,
+        ebt,
+        currentTax,
+        deferredTaxBenefit,
+        nolGenerated,
+        nolUtilized,
+        nolExpired,
+        nolEndingBalance,
         taxes,
         netIncome,
+        capex: ppe.capex,
+        maintenanceCapex: ppe.maintenanceCapex,
+        growthCapex: ppe.growthCapex,
+        workingCapitalDelta: wc.deltaNwc,
         operatingCashFlow,
+        investingCashFlow,
         fundraisingInflow,
+        debtDraw,
+        debtPrincipalRepayment,
+        financingCashFlow,
         beginningCash,
         netCashFlow,
         endingCash,
+        fcff,
+        fcfe,
+        balanceSheet,
       });
 
       prevEndingCash = endingCash;
@@ -572,6 +849,103 @@ export function evaluateModel(
     netBurnMonthly,
   };
 
+  // Corporate 3-Statement & Credit Metrics (LTM window, annualized if horizon < 12M)
+  const ltmStartIdx = trailingStartIdx;
+  const annualFactor = trailingWindowLen > 0 ? 12 / trailingWindowLen : 1;
+  let ltmCfads = 0;
+  let ltmDebtService = 0;
+  let ltmEbit = 0;
+  let ltmInterest = 0;
+  let ltmNopat = 0;
+  let ltmNetIncome = 0;
+
+  for (let i = ltmStartIdx; i < monthlyRows.length; i += 1) {
+    const r = monthlyRows[i];
+    if (!r) continue;
+    ltmCfads +=
+      r.ebitda - r.maintenanceCapex - r.workingCapitalDelta + r.deferredRevenueDelta - r.currentTax;
+    ltmDebtService += r.interestExpense + r.debtPrincipalRepayment;
+    ltmEbit += r.ebit;
+    ltmInterest += r.interestExpense;
+    ltmNopat += r.ebit - Math.max(0, r.ebit) * taxRate;
+    ltmNetIncome += r.netIncome;
+  }
+
+  let totalCapex = 0;
+  let totalDepreciation = 0;
+  let totalInterestExpense = 0;
+  let totalFcff = 0;
+  let totalFcfe = 0;
+  let maxBalanceSheetVariance = 0;
+  for (const r of monthlyRows) {
+    totalCapex = roundCents(totalCapex + r.capex);
+    totalDepreciation = roundCents(totalDepreciation + r.depreciation);
+    totalInterestExpense = roundCents(totalInterestExpense + r.interestExpense);
+    totalFcff = roundCents(totalFcff + r.fcff);
+    totalFcfe = roundCents(totalFcfe + r.fcfe);
+    const variance = Math.abs(r.balanceSheet.balanceCheck);
+    if (variance > maxBalanceSheetVariance) {
+      maxBalanceSheetVariance = roundCents(variance);
+    }
+  }
+
+  const endingBs = lastRow?.balanceSheet;
+  const endingTotalDebt = endingBs?.totalDebt ?? 0;
+  const annualizedLtmEbitda = trailingLtmEbitda * annualFactor;
+  const netDebt = roundCents(endingTotalDebt - (endingBs?.cash ?? prevEndingCash));
+
+  const startBsForLtm = ltmStartIdx > 0 ? monthlyRows[ltmStartIdx - 1]?.balanceSheet : undefined;
+  const startInvestedCapital = startBsForLtm
+    ? startBsForLtm.totalDebt + startBsForLtm.totalEquity - startBsForLtm.cash
+    : openingInvestedCapital;
+  const endInvestedCapital = endingBs
+    ? endingBs.totalDebt + endingBs.totalEquity - endingBs.cash
+    : 0;
+  const avgInvestedCapital = (startInvestedCapital + endInvestedCapital) / 2;
+  const icDenominator =
+    avgInvestedCapital > 0
+      ? avgInvestedCapital
+      : endInvestedCapital > 0
+        ? endInvestedCapital
+        : 0;
+
+  const startEquityForLtm = startBsForLtm ? startBsForLtm.totalEquity : openingTotalEquity;
+  const endEquityForLtm = endingBs?.totalEquity ?? 0;
+  const avgEquity = (startEquityForLtm + endEquityForLtm) / 2;
+
+  const corporateMetrics: CorporateCreditMetrics = {
+    dscr: ltmDebtService > 0 ? roundCents(ltmCfads / ltmDebtService) : null,
+    interestCoverage: ltmInterest > 0 ? roundCents(ltmEbit / ltmInterest) : null,
+    grossDebtToEbitda:
+      annualizedLtmEbitda > 0 ? roundCents(endingTotalDebt / annualizedLtmEbitda) : null,
+    netDebtToEbitda: annualizedLtmEbitda > 0 ? roundCents(netDebt / annualizedLtmEbitda) : null,
+    currentRatio:
+      endingBs && endingBs.totalCurrentLiabilities > 0
+        ? roundCents(endingBs.totalCurrentAssets / endingBs.totalCurrentLiabilities)
+        : null,
+    quickRatio:
+      endingBs && endingBs.totalCurrentLiabilities > 0
+        ? roundCents(
+            (endingBs.cash + endingBs.accountsReceivable) / endingBs.totalCurrentLiabilities,
+          )
+        : null,
+    cashConversionCycleDays: wcTracker.cccDays,
+    roicPct:
+      icDenominator > 0 ? roundCents(((ltmNopat * annualFactor) / icDenominator) * 100) : null,
+    roePct: avgEquity > 0 ? roundCents(((ltmNetIncome * annualFactor) / avgEquity) * 100) : null,
+    totalCapex,
+    totalDepreciation,
+    totalInterestExpense,
+    totalFcff,
+    totalFcfe,
+    endingNetPpe: endingBs?.netPpe ?? 0,
+    endingTotalDebt,
+    endingNolBalance: lastRow?.nolEndingBalance ?? 0,
+    endingDta: endingBs?.deferredTaxAsset ?? 0,
+    maxBalanceSheetVariance,
+    isBalanced: maxBalanceSheetVariance <= 0.01,
+  };
+
   return {
     modelId: effectiveModel.metadata.id,
     scenario,
@@ -591,6 +965,7 @@ export function evaluateModel(
     endingDeferredRevenue,
     actualsBlendedMonths,
     trailingMonthlyBurn,
+    corporateMetrics,
   };
 }
 
