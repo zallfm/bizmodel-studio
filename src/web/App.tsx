@@ -16,6 +16,7 @@ import {
   Tag,
 } from 'lucide-react';
 import type {
+  BusinessCaseResult,
   BusinessModel,
   DriverOverrides,
   ModelLintReport,
@@ -86,7 +87,7 @@ function areDriversEqual(a: DriverRailValues, b: DriverRailValues): boolean {
   );
 }
 
-function toDriverOverrides(v: DriverRailValues): DriverOverrides {
+function toDriverOverrides(v: DriverRailValues, blendActuals: boolean): DriverOverrides {
   return {
     monthlyNewCustomers: v.monthlyNewCustomers,
     monthlyCustomerGrowthRatePct: v.monthlyAcquisitionGrowthPct,
@@ -94,40 +95,9 @@ function toDriverOverrides(v: DriverRailValues): DriverOverrides {
     monthlyExpansionRatePct: v.monthlyExpansionPct,
     priceMultiplier: v.priceMultiplier,
     cac: v.cacPerCustomer,
-  };
-}
-
-/**
- * Applies live client-side initialCash delta overlay when startingCash is adjusted
- * in the Driver Rail before saving to YAML.
- */
-function applyStartingCashOverlay(
-  projection: ProjectionResult,
-  cashDelta: number,
-): ProjectionResult {
-  if (Math.abs(cashDelta) < 0.01) return projection;
-
-  let cashOutMonth: number | null = null;
-  let runwayMonths: number | null = null;
-
-  const monthlyRows = projection.monthlyRows.map((row) => {
-    const beginningCash = Number((row.beginningCash + cashDelta).toFixed(2));
-    const endingCash = Number((row.endingCash + cashDelta).toFixed(2));
-    if (cashOutMonth === null && endingCash <= 0) {
-      cashOutMonth = row.month;
-      const burn = beginningCash - endingCash;
-      runwayMonths = beginningCash > 0 && burn > 0 ? Number((row.month - 1 + beginningCash / burn).toFixed(1)) : row.month;
-    }
-    return { ...row, beginningCash, endingCash };
-  });
-
-  const lastRow = monthlyRows[monthlyRows.length - 1];
-  return {
-    ...projection,
-    monthlyRows,
-    cashOutMonth,
-    runwayMonths,
-    endingCash: lastRow ? lastRow.endingCash : Number((projection.endingCash + cashDelta).toFixed(2)),
+    initialCash: v.startingCash,
+    discountRatePct: v.discountRatePct,
+    ...(blendActuals ? { blendActuals: true } : {}),
   };
 }
 
@@ -141,8 +111,10 @@ export function App() {
 
   const [driverRailOpen, setDriverRailOpen] = useState(true);
   const [driverValues, setDriverValues] = useState<DriverRailValues | null>(null);
-  const [rawProjection, setRawProjection] = useState<ProjectionResult | null>(null);
+  const [blendActuals, setBlendActuals] = useState(false);
+  const [projection, setProjection] = useState<ProjectionResult | null>(null);
   const [lint, setLint] = useState<ModelLintReport | null>(null);
+  const [businessCase, setBusinessCase] = useState<BusinessCaseResult | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [evaluating, setEvaluating] = useState(false);
@@ -213,6 +185,11 @@ export function App() {
   useEffect(() => {
     if (!selectedModelId) return;
     let cancelled = false;
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    setBlendActuals(false);
     setLoading(true);
     setError(null);
 
@@ -224,8 +201,9 @@ export function App() {
         if (cancelled) return;
         setModel(loadedModel);
         setDriverValues(extractDriverValues(loadedModel));
-        setRawProjection(evalRes.projection);
+        setProjection(evalRes.projection);
         setLint(evalRes.lint);
+        setBusinessCase(evalRes.businessCase ?? null);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -241,9 +219,14 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedModelId]);
 
-  // Debounced 150ms live evaluation whenever driverValues or scenario changes
+  // Debounced 150ms live evaluation whenever driverValues, scenario, or blendActuals changes
   const scheduleEvaluate = useCallback(
-    (modelId: string, nextScenario: ScenarioName, nextDrivers: DriverRailValues) => {
+    (
+      modelId: string,
+      nextScenario: ScenarioName,
+      nextDrivers: DriverRailValues,
+      nextBlendActuals: boolean,
+    ) => {
       if (debounceRef.current !== null) {
         window.clearTimeout(debounceRef.current);
       }
@@ -252,11 +235,12 @@ export function App() {
         api
           .evaluateModel(modelId, {
             scenario: nextScenario,
-            overrides: toDriverOverrides(nextDrivers),
+            overrides: toDriverOverrides(nextDrivers, nextBlendActuals),
           })
           .then((res) => {
-            setRawProjection(res.projection);
+            setProjection(res.projection);
             setLint(res.lint);
+            setBusinessCase(res.businessCase ?? null);
           })
           .catch(() => undefined)
           .finally(() => {
@@ -270,14 +254,21 @@ export function App() {
   const handleChangeScenario = (nextScenario: ScenarioName) => {
     setScenario(nextScenario);
     if (model && driverValues) {
-      scheduleEvaluate(model.metadata.id, nextScenario, driverValues);
+      scheduleEvaluate(model.metadata.id, nextScenario, driverValues, blendActuals);
     }
   };
 
   const handleDriverChange = (nextDrivers: DriverRailValues) => {
     setDriverValues(nextDrivers);
     if (model) {
-      scheduleEvaluate(model.metadata.id, scenario, nextDrivers);
+      scheduleEvaluate(model.metadata.id, scenario, nextDrivers, blendActuals);
+    }
+  };
+
+  const handleToggleBlendActuals = (nextBlend: boolean) => {
+    setBlendActuals(nextBlend);
+    if (model && driverValues) {
+      scheduleEvaluate(model.metadata.id, scenario, driverValues, nextBlend);
     }
   };
 
@@ -291,12 +282,6 @@ export function App() {
     return !areDriversEqual(savedDrivers, driverValues);
   }, [savedDrivers, driverValues]);
 
-  const effectiveProjection = useMemo(() => {
-    if (!rawProjection || !model || !driverValues) return rawProjection;
-    const cashDelta = driverValues.startingCash - model.financials.initialCash;
-    return applyStartingCashOverlay(rawProjection, cashDelta);
-  }, [rawProjection, model, driverValues]);
-
   const handleSaveModel = async (nextModel: BusinessModel) => {
     setSaving(true);
     setError(null);
@@ -305,9 +290,13 @@ export function App() {
       setModel(updated);
       const freshDrivers = extractDriverValues(updated);
       setDriverValues(freshDrivers);
-      const evalRes = await api.evaluateModel(updated.metadata.id, { scenario });
-      setRawProjection(evalRes.projection);
+      const evalRes = await api.evaluateModel(updated.metadata.id, {
+        scenario,
+        ...(blendActuals ? { overrides: { blendActuals: true } } : {}),
+      });
+      setProjection(evalRes.projection);
       setLint(evalRes.lint);
+      setBusinessCase(evalRes.businessCase ?? null);
       await refreshModelsList(updated.metadata.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save model');
@@ -345,16 +334,20 @@ export function App() {
     if (!model) return;
     const base = extractDriverValues(model);
     setDriverValues(base);
-    scheduleEvaluate(model.metadata.id, scenario, base);
+    scheduleEvaluate(model.metadata.id, scenario, base, blendActuals);
   };
 
   const handleModelRefreshed = async (updated: BusinessModel) => {
     setModel(updated);
     const freshDrivers = extractDriverValues(updated);
     setDriverValues(freshDrivers);
-    const evalRes = await api.evaluateModel(updated.metadata.id, { scenario });
-    setRawProjection(evalRes.projection);
+    const evalRes = await api.evaluateModel(updated.metadata.id, {
+      scenario,
+      ...(blendActuals ? { overrides: { blendActuals: true } } : {}),
+    });
+    setProjection(evalRes.projection);
     setLint(evalRes.lint);
+    setBusinessCase(evalRes.businessCase ?? null);
     await refreshModelsList(updated.metadata.id);
   };
 
@@ -495,7 +488,7 @@ export function App() {
             <div className="editorial-card p-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
               Loading financial model &amp; deterministic 36-month cohort engine...
             </div>
-          ) : !model || !effectiveProjection || !lint ? (
+          ) : !model || !projection || !lint ? (
             <div className="editorial-card p-10 text-center space-y-3">
               <div className="font-serif-editorial text-2xl">No Financial Model Selected</div>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -512,13 +505,15 @@ export function App() {
           ) : (
             <>
               {activeTab === 'overview' && (
-                <OverviewWorkbench model={model} projection={effectiveProjection} lint={lint} />
+                <OverviewWorkbench model={model} projection={projection} lint={lint} />
               )}
               {activeTab === 'pnl' && (
                 <PnlCohortsWorkbench
                   model={model}
-                  projection={effectiveProjection}
+                  projection={projection}
                   scenario={scenario}
+                  blendActuals={blendActuals}
+                  onToggleBlendActuals={handleToggleBlendActuals}
                   onSaveModel={handleSaveModel}
                   onModelRefreshed={handleModelRefreshed}
                 />
@@ -534,18 +529,29 @@ export function App() {
               {activeTab === 'risk' && (
                 <RiskSimulationWorkbench
                   model={model}
+                  projection={projection}
                   scenario={scenario}
                   onApplyGoalSeekDriver={handleApplyGoalSeekDriver}
                 />
               )}
               {activeTab === 'business-case' && (
-                <BusinessCaseWorkbench model={model} onSaveModel={handleSaveModel} />
+                <BusinessCaseWorkbench
+                  model={model}
+                  liveBusinessCase={businessCase}
+                  liveDiscountRatePct={driverValues?.discountRatePct}
+                  onSaveModel={handleSaveModel}
+                />
               )}
               {activeTab === 'lean' && (
                 <LeanAccountingWorkbench model={model} onSaveModel={handleSaveModel} />
               )}
               {activeTab === 'yaml' && (
-                <YamlScenariosWorkbench model={model} onModelRefreshed={handleModelRefreshed} />
+                <YamlScenariosWorkbench
+                  model={model}
+                  scenario={scenario}
+                  blendActuals={blendActuals}
+                  onModelRefreshed={handleModelRefreshed}
+                />
               )}
             </>
           )}

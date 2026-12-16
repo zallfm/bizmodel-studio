@@ -24,6 +24,7 @@ import type {
   GoalSeekResult,
   GoalSeekTargetMetric,
   MonteCarloResult,
+  ProjectionResult,
   ScenarioName,
   SensitivityMatrixResult,
   SensitivityTargetMetric,
@@ -35,6 +36,7 @@ import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.j
 
 export interface RiskSimulationWorkbenchProps {
   model: BusinessModel;
+  projection: ProjectionResult;
   scenario: ScenarioName;
   onApplyGoalSeekDriver: (driver: TornadoDriverKey, value: number) => void;
 }
@@ -74,8 +76,25 @@ function formatDriverValue(value: number, driver: TornadoDriverKey, cur: string)
   return `${value.toFixed(2)}%`;
 }
 
+function computeDefaultGoalSeekTarget(
+  metric: GoalSeekTargetMetric,
+  projection: ProjectionResult,
+): number {
+  switch (metric) {
+    case 'endingArr':
+      return Math.round(Math.max(100_000, projection.metrics.endingArr * 1.25));
+    case 'endingCash':
+      return Math.round(Math.max(500_000, projection.endingCash * 1.25));
+    case 'ltvToCac':
+      return 5;
+    case 'breakEvenMonth':
+      return 18;
+  }
+}
+
 export function RiskSimulationWorkbench({
   model,
+  projection,
   scenario,
   onApplyGoalSeekDriver,
 }: RiskSimulationWorkbenchProps) {
@@ -86,6 +105,7 @@ export function RiskSimulationWorkbench({
   const [mcSeed, setMcSeed] = useState(42);
   const [mcResult, setMcResult] = useState<MonteCarloResult | null>(null);
   const [mcLoading, setMcLoading] = useState(false);
+  const [fanMode, setFanMode] = useState<'arr' | 'cash'>('arr');
 
   // Tornado state
   const [tornadoMetric, setTornadoMetric] = useState<SensitivityTargetMetric>('endingArr');
@@ -103,11 +123,27 @@ export function RiskSimulationWorkbench({
   // Goal-Seek state
   const [gsDriver, setGsDriver] = useState<TornadoDriverKey>('priceMultiplier');
   const [gsMetric, setGsMetric] = useState<GoalSeekTargetMetric>('endingArr');
-  const [gsTargetValue, setGsTargetValue] = useState<number>(Math.round(model.financials.monthlyNewCustomers * 15000) || 1500000);
+  const [gsTargetValue, setGsTargetValue] = useState<number>(() =>
+    computeDefaultGoalSeekTarget('endingArr', projection),
+  );
   const [gsResult, setGsResult] = useState<GoalSeekResult | null>(null);
   const [gsError, setGsError] = useState<string | null>(null);
   const [gsLoading, setGsLoading] = useState(false);
   const [gsApplied, setGsApplied] = useState(false);
+
+  // Smart Goal-Seek Target Sync on model or metric change (never clobbers manual typing)
+  const [syncedGoalKey, setSyncedGoalKey] = useState<string>(
+    projection.modelId === model.metadata.id ? `${model.metadata.id}:endingArr` : '',
+  );
+  const targetGoalKey =
+    projection.modelId === model.metadata.id ? `${model.metadata.id}:${gsMetric}` : '';
+  if (targetGoalKey && syncedGoalKey !== targetGoalKey) {
+    setSyncedGoalKey(targetGoalKey);
+    setGsTargetValue(computeDefaultGoalSeekTarget(gsMetric, projection));
+    setGsResult(null);
+    setGsError(null);
+    setGsApplied(false);
+  }
 
   const runMc = async () => {
     setMcLoading(true);
@@ -153,35 +189,68 @@ export function RiskSimulationWorkbench({
     }
   };
 
+  // Auto-run Monte Carlo on model or scenario change
   useEffect(() => {
     let cancelled = false;
     setMcLoading(true);
-    setTornadoLoading(true);
-    setMatrixLoading(true);
-    Promise.all([
-      api.simulateMonteCarlo(model.metadata.id, { iterations: mcRuns, seed: mcSeed, scenario }),
-      api.simulateTornado(model.metadata.id, { swingPct: tornadoSwingPct, targetMetric: tornadoMetric, scenario }),
-      api.simulateMatrix(model.metadata.id, { rowDriver, colDriver, targetMetric: matrixMetric, steps: 5, scenario }),
-    ])
-      .then(([mc, tor, mat]) => {
-        if (cancelled) return;
-        setMcResult(mc);
-        setTornadoItems(tor.items);
-        setMatrixResult(mat);
+    api
+      .simulateMonteCarlo(model.metadata.id, { iterations: mcRuns, seed: mcSeed, scenario })
+      .then((mc) => {
+        if (!cancelled) setMcResult(mc);
       })
       .finally(() => {
-        if (!cancelled) {
-          setMcLoading(false);
-          setTornadoLoading(false);
-          setMatrixLoading(false);
-        }
+        if (!cancelled) setMcLoading(false);
       });
     return () => {
       cancelled = true;
     };
-    // Initial auto-run on model/scenario change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.metadata.id, model.metadata.updatedAt, scenario]);
+
+  // Auto-rerun Tornado whenever model, scenario, or target metric changes
+  useEffect(() => {
+    let cancelled = false;
+    setTornadoLoading(true);
+    api
+      .simulateTornado(model.metadata.id, {
+        swingPct: tornadoSwingPct,
+        targetMetric: tornadoMetric,
+        scenario,
+      })
+      .then((tor) => {
+        if (!cancelled) setTornadoItems(tor.items);
+      })
+      .finally(() => {
+        if (!cancelled) setTornadoLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.metadata.id, model.metadata.updatedAt, scenario, tornadoMetric]);
+
+  // Auto-rerun 2D Matrix whenever model, scenario, drivers, or target metric changes
+  useEffect(() => {
+    let cancelled = false;
+    setMatrixLoading(true);
+    api
+      .simulateMatrix(model.metadata.id, {
+        rowDriver,
+        colDriver,
+        targetMetric: matrixMetric,
+        steps: 5,
+        scenario,
+      })
+      .then((mat) => {
+        if (!cancelled) setMatrixResult(mat);
+      })
+      .finally(() => {
+        if (!cancelled) setMatrixLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [model.metadata.id, model.metadata.updatedAt, scenario, rowDriver, colDriver, matrixMetric]);
 
   const handleGoalSeek = async () => {
     setGsLoading(true);
@@ -203,19 +272,16 @@ export function RiskSimulationWorkbench({
     }
   };
 
-  // Percentile Fan Data across key metrics / horizon quantiles
-  const percentileFanData = useMemo(() => {
-    if (!mcResult) return [];
-    const arr = mcResult.endingArr;
-    const cash = mcResult.endingCash;
-    return [
-      { quantile: 'P10', arr: arr.p10 ?? 0, cash: cash.p10 ?? 0, bandLow: arr.min ?? 0, bandHigh: arr.p25 ?? 0 },
-      { quantile: 'P25', arr: arr.p25 ?? 0, cash: cash.p25 ?? 0, bandLow: arr.p10 ?? 0, bandHigh: arr.p50 ?? 0 },
-      { quantile: 'P50', arr: arr.p50 ?? 0, cash: cash.p50 ?? 0, bandLow: arr.p25 ?? 0, bandHigh: arr.p75 ?? 0 },
-      { quantile: 'P75', arr: arr.p75 ?? 0, cash: cash.p75 ?? 0, bandLow: arr.p50 ?? 0, bandHigh: arr.p90 ?? 0 },
-      { quantile: 'P90', arr: arr.p90 ?? 0, cash: cash.p90 ?? 0, bandLow: arr.p75 ?? 0, bandHigh: arr.max ?? 0 },
-    ];
-  }, [mcResult]);
+  // True 36-Month Monte Carlo Time-Series Fan Data (M1..M36)
+  const monthlyFanData = useMemo(() => {
+    if (!mcResult?.monthlyFan || mcResult.monthlyFan.length === 0) return [];
+    return mcResult.monthlyFan.map((pt) => ({
+      monthLabel: `M${pt.month}`,
+      p10: fanMode === 'arr' ? pt.arrP10 : pt.cashP10,
+      p50: fanMode === 'arr' ? pt.arrP50 : pt.cashP50,
+      p90: fanMode === 'arr' ? pt.arrP90 : pt.cashP90,
+    }));
+  }, [mcResult, fanMode]);
 
   const tornadoChartData = useMemo(
     () =>
@@ -365,16 +431,46 @@ export function RiskSimulationWorkbench({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* P10/P25/P50/P75/P90 Fan Chart */}
+              {/* 36-Month P10/P50/P90 Time-Series Fan Chart */}
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
-                  P10–P90 Quantile Fan (Ending ARR &amp; Cash)
-                </h3>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    {mcResult.monthlyFan?.length ?? 36}-Month P10–P90 Time-Series Fan ({fanMode === 'arr' ? 'ARR' : 'Cash'})
+                  </h3>
+                  <div
+                    role="group"
+                    aria-label="Monte Carlo Fan Metric"
+                    className="inline-flex rounded-md p-0.5 border text-[11px]"
+                    style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border)' }}
+                  >
+                    {([
+                      ['arr', 'ARR Fan'],
+                      ['cash', 'Cash Fan'],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setFanMode(key)}
+                        className="px-2 py-0.5 rounded font-medium cursor-pointer"
+                        style={{
+                          backgroundColor: fanMode === key ? 'var(--accent)' : 'transparent',
+                          color: fanMode === key ? 'var(--accent-contrast)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="h-[240px]">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={percentileFanData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                    <AreaChart data={monthlyFanData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
                       <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="quantile" tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }} />
+                      <XAxis
+                        dataKey="monthLabel"
+                        tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                        interval={Math.max(0, Math.floor(monthlyFanData.length / 7) - 1)}
+                      />
                       <YAxis
                         tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                         tickFormatter={(v: number) => formatCompactMoney(v, cur)}
@@ -391,8 +487,36 @@ export function RiskSimulationWorkbench({
                         formatter={(v: number, name: string) => [formatMoney(v, cur), name]}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Area type="monotone" dataKey="arr" name="Ending ARR" stroke="#0F5132" fill="#0F5132" fillOpacity={0.22} strokeWidth={2} />
-                      <Area type="monotone" dataKey="cash" name="Ending Cash" stroke="#B45309" fill="#B45309" fillOpacity={0.14} strokeWidth={2} />
+                      {fanMode === 'cash' && <ReferenceLine y={0} stroke="#B91C1C" strokeDasharray="3 3" />}
+                      <Area
+                        type="monotone"
+                        dataKey="p90"
+                        name={fanMode === 'arr' ? 'ARR P90 (Upside)' : 'Cash P90 (Upside)'}
+                        stroke="#34D399"
+                        fill="#34D399"
+                        fillOpacity={0.16}
+                        strokeWidth={1.8}
+                        strokeDasharray="3 3"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="p50"
+                        name={fanMode === 'arr' ? 'ARR P50 (Median)' : 'Cash P50 (Median)'}
+                        stroke="#0F5132"
+                        fill="#0F5132"
+                        fillOpacity={0.22}
+                        strokeWidth={2.4}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="p10"
+                        name={fanMode === 'arr' ? 'ARR P10 (Downside)' : 'Cash P10 (Downside)'}
+                        stroke="#B91C1C"
+                        fill="#B91C1C"
+                        fillOpacity={0.08}
+                        strokeWidth={1.8}
+                        strokeDasharray="3 3"
+                      />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>

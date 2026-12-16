@@ -208,7 +208,7 @@ export function HeaderBar({
           type="button"
           onClick={onJumpToExport}
           className="editorial-btn h-7 px-2 text-xs whitespace-nowrap"
-          title="Jump to Export Center"
+          title={`Jump to Export Center (${scenario.toUpperCase()})`}
         >
           <Download className="w-3.5 h-3.5" />
           <span>Export</span>

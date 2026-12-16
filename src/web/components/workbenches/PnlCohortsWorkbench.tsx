@@ -3,24 +3,29 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Trash2, Upload } from 'lucide-react';
 import type {
   ActualsVarianceReport,
   BusinessModel,
+  CapTableWaterfallResult,
   Department,
+  FundraisingInstrument,
+  FundraisingRound,
   HeadcountRole,
   MonthlyFinancialRow,
   ProjectionResult,
   ScenarioName,
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
-import { formatMoney, formatPct } from '../../utils/format.js';
+import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
 
 export interface PnlCohortsWorkbenchProps {
   model: BusinessModel;
   projection: ProjectionResult;
   scenario: ScenarioName;
+  blendActuals: boolean;
+  onToggleBlendActuals: (next: boolean) => void;
   onSaveModel: (nextModel: BusinessModel) => Promise<void>;
   onModelRefreshed: (nextModel: BusinessModel) => void;
 }
@@ -145,10 +150,27 @@ function retentionCellStyle(pct: number | null) {
   return { backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)' };
 }
 
+function normalizeRoundInstrument(
+  instrument?: FundraisingInstrument,
+): 'priced' | 'safe_post_money' | 'safe_pre_money' {
+  if (instrument === 'safe' || instrument === 'safe_post_money') return 'safe_post_money';
+  if (instrument === 'safe_pre_money') return 'safe_pre_money';
+  return 'priced';
+}
+
+function instrumentLabel(inst: string): string {
+  if (inst === 'founding') return 'Founding';
+  if (inst === 'safe_post_money' || inst === 'safe') return 'Post-Money SAFE';
+  if (inst === 'safe_pre_money') return 'Pre-Money SAFE';
+  return 'Priced Equity';
+}
+
 export function PnlCohortsWorkbench({
   model,
   projection,
   scenario,
+  blendActuals,
+  onToggleBlendActuals,
   onSaveModel,
   onModelRefreshed,
 }: PnlCohortsWorkbenchProps) {
@@ -162,7 +184,12 @@ export function PnlCohortsWorkbench({
   const [annualRaisePct, setAnnualRaisePct] = useState<number>(model.headcount.annualRaisePct);
   const [hcSaving, setHcSaving] = useState(false);
 
-  // Sync local headcount draft if active model ID changes
+  // Fundraising & Cap Table CRUD local draft
+  const [roundsDraft, setRoundsDraft] = useState<FundraisingRound[]>(model.fundraising);
+  const [roundsSaving, setRoundsSaving] = useState(false);
+  const [capTable, setCapTable] = useState<CapTableWaterfallResult | null>(null);
+
+  // Sync local drafts if active model ID or updatedAt changes
   const [syncedModelKey, setSyncedModelKey] = useState<string>(`${model.metadata.id}:${model.metadata.updatedAt}`);
   const currentModelKey = `${model.metadata.id}:${model.metadata.updatedAt}`;
   if (syncedModelKey !== currentModelKey) {
@@ -170,6 +197,7 @@ export function PnlCohortsWorkbench({
     setRolesDraft(model.headcount.roles);
     setFullyLoadedMult(model.headcount.fullyLoadedMultiplier);
     setAnnualRaisePct(model.headcount.annualRaisePct);
+    setRoundsDraft(model.fundraising);
   }
 
   // Actuals CSV state
@@ -177,6 +205,42 @@ export function PnlCohortsWorkbench({
   const [varianceReport, setVarianceReport] = useState<ActualsVarianceReport | null>(null);
   const [actualsError, setActualsError] = useState<string | null>(null);
   const [importingActuals, setImportingActuals] = useState(false);
+
+  // Auto-load Budget vs. Actuals Variance when model has pre-seeded or saved actuals
+  useEffect(() => {
+    if (!model.actuals || model.actuals.length === 0) {
+      setVarianceReport(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getActualsVariance(model.metadata.id, scenario)
+      .then((report) => {
+        if (!cancelled) setVarianceReport(report);
+      })
+      .catch(() => {
+        if (!cancelled) setVarianceReport(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [model.metadata.id, model.metadata.updatedAt, model.actuals?.length, scenario]);
+
+  // Auto-load Cap Table Ownership Waterfall
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getCapTable(model.metadata.id)
+      .then((res) => {
+        if (!cancelled) setCapTable(res);
+      })
+      .catch(() => {
+        if (!cancelled) setCapTable(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [model.metadata.id, model.metadata.updatedAt]);
 
   const pnlRows = useMemo(
     () => aggregateRows(projection.monthlyRows, granularity),
@@ -226,6 +290,45 @@ export function PnlCohortsWorkbench({
       });
     } finally {
       setHcSaving(false);
+    }
+  };
+
+  const handleAddRound = () => {
+    const nextIdx = roundsDraft.length + 1;
+    setRoundsDraft((prev) => [
+      ...prev,
+      {
+        id: `round-${nextIdx}-${Date.now().toString(36).slice(-3)}`,
+        name: `Seed Round ${nextIdx}`,
+        month: 6,
+        amount: 1_500_000,
+        preMoneyValuation: 8_000_000,
+        instrument: 'safe_post_money',
+        valuationCap: 8_000_000,
+        discountPct: 20,
+      },
+    ]);
+  };
+
+  const handleUpdateRound = (index: number, patch: Partial<FundraisingRound>) => {
+    setRoundsDraft((prev) =>
+      prev.map((r, i) => (i === index ? { ...r, ...patch } : r)),
+    );
+  };
+
+  const handleDeleteRound = (index: number) => {
+    setRoundsDraft((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSaveRounds = async () => {
+    setRoundsSaving(true);
+    try {
+      await onSaveModel({
+        ...model,
+        fundraising: roundsDraft,
+      });
+    } finally {
+      setRoundsSaving(false);
     }
   };
 
@@ -284,33 +387,66 @@ export function PnlCohortsWorkbench({
           style={{ borderColor: 'var(--border)' }}
         >
           <div>
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Income Statement, Cash Flow & Deferred Revenue
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-serif-editorial text-xl leading-tight">
+                Income Statement, Cash Flow &amp; Deferred Revenue
+              </h2>
+              {projection.actualsBlendedMonths > 0 && (
+                <span
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full font-mono-num"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  Blended M1–M{projection.actualsBlendedMonths} Actuals
+                  {projection.actualsBlendedMonths < projection.horizonMonths
+                    ? ` + M${projection.actualsBlendedMonths + 1}–M${projection.horizonMonths} Forecast`
+                    : ''}
+                </span>
+              )}
+            </div>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
               ASC 606 recognized revenue vs. upfront annual cash collection bridge ({projection.scenario.toUpperCase()})
             </p>
           </div>
-          <div
-            role="group"
-            aria-label="Statement Granularity"
-            className="inline-flex rounded-md p-0.5 border text-xs"
-            style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border)' }}
-          >
-            {(['monthly', 'quarterly', 'annual'] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGranularity(g)}
-                className="px-2.5 py-1 rounded text-xs font-medium capitalize cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2">
+            {model.actuals && model.actuals.length > 0 && (
+              <label
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs cursor-pointer select-none"
                 style={{
-                  backgroundColor: granularity === g ? 'var(--accent)' : 'transparent',
-                  color: granularity === g ? 'var(--accent-contrast)' : 'var(--text-muted)',
+                  backgroundColor: blendActuals ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                  borderColor: blendActuals ? 'var(--accent)' : 'var(--border)',
+                  color: blendActuals ? 'var(--accent)' : 'var(--text-primary)',
                 }}
               >
-                {g}
-              </button>
-            ))}
+                <input
+                  type="checkbox"
+                  checked={blendActuals}
+                  onChange={(e) => onToggleBlendActuals(e.target.checked)}
+                  className="cursor-pointer"
+                />
+                <span className="font-medium">Blend Actuals into Forecast (Rolling Reforecast)</span>
+              </label>
+            )}
+            <div
+              role="group"
+              aria-label="Statement Granularity"
+              className="inline-flex rounded-md p-0.5 border text-xs"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border)' }}
+            >
+              {(['monthly', 'quarterly', 'annual'] as const).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGranularity(g)}
+                  className="px-2.5 py-1 rounded text-xs font-medium capitalize cursor-pointer"
+                  style={{
+                    backgroundColor: granularity === g ? 'var(--accent)' : 'transparent',
+                    color: granularity === g ? 'var(--accent-contrast)' : 'var(--text-muted)',
+                  }}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -634,7 +770,271 @@ export function PnlCohortsWorkbench({
         </div>
       </section>
 
-      {/* 4. Actuals CSV Import & Budget-vs-Actuals Variance */}
+      {/* 4. Fundraising, Post-Money SAFE & Cap Table Ownership Waterfall */}
+      <section className="editorial-card overflow-hidden">
+        <div
+          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <div>
+            <h2 className="font-serif-editorial text-xl leading-tight">
+              Fundraising, Post-Money SAFE &amp; Cap Table Waterfall
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Model priced equity rounds, Post-Money &amp; Pre-Money SAFEs, option pool shuffles, and live founder dilution
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={handleAddRound} className="editorial-btn h-7 text-xs">
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Round</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveRounds}
+              disabled={roundsSaving}
+              className="editorial-btn editorial-btn-primary h-7 text-xs"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{roundsSaving ? 'Saving...' : 'Save Rounds'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="editorial-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th className="text-right">Month</th>
+                <th>Instrument</th>
+                <th className="text-right">Amount ({cur})</th>
+                <th className="text-right">Pre-Money / Cap ({cur})</th>
+                <th className="text-right">Discount %</th>
+                <th className="text-right">Pool Refresh %</th>
+                <th className="text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {roundsDraft.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="text-center text-xs py-4" style={{ color: 'var(--text-muted)' }}>
+                    No fundraising rounds configured (bootstrapped). Click &ldquo;Add Round&rdquo; to model equity or SAFE financing.
+                  </td>
+                </tr>
+              ) : (
+                roundsDraft.map((round, idx) => {
+                  const inst = normalizeRoundInstrument(round.instrument);
+                  const isSafe = inst === 'safe_post_money' || inst === 'safe_pre_money';
+                  const valuationValue = isSafe
+                    ? (round.valuationCap ?? round.preMoneyValuation)
+                    : round.preMoneyValuation;
+                  return (
+                    <tr key={round.id}>
+                      <td>
+                        <input
+                          type="text"
+                          value={round.name}
+                          onChange={(e) => handleUpdateRound(idx, { name: e.target.value })}
+                          className="editorial-input h-7 w-36 text-xs"
+                        />
+                      </td>
+                      <td className="text-right">
+                        <input
+                          type="number"
+                          step="1"
+                          min={1}
+                          value={round.month}
+                          onChange={(e) =>
+                            handleUpdateRound(idx, {
+                              month: Math.max(1, Math.round(Number(e.target.value) || 1)),
+                            })
+                          }
+                          className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+                        />
+                      </td>
+                      <td>
+                        <select
+                          value={inst}
+                          onChange={(e) => {
+                            const nextInst = e.target.value as 'priced' | 'safe_post_money' | 'safe_pre_money';
+                            const nextIsSafe = nextInst !== 'priced';
+                            handleUpdateRound(idx, {
+                              instrument: nextInst,
+                              ...(nextIsSafe
+                                ? {
+                                    valuationCap: round.valuationCap ?? round.preMoneyValuation,
+                                    discountPct: round.discountPct ?? 20,
+                                  }
+                                : {
+                                    preMoneyValuation: round.preMoneyValuation || round.valuationCap || 10_000_000,
+                                    optionPoolRefreshPct: round.optionPoolRefreshPct ?? 10,
+                                  }),
+                            });
+                          }}
+                          className="editorial-input h-7 text-xs"
+                        >
+                          <option value="priced">Priced Equity</option>
+                          <option value="safe_post_money">Post-Money SAFE</option>
+                          <option value="safe_pre_money">Pre-Money SAFE</option>
+                        </select>
+                      </td>
+                      <td className="text-right">
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={round.amount}
+                          onChange={(e) =>
+                            handleUpdateRound(idx, {
+                              amount: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="editorial-input font-mono-num h-7 w-28 text-right text-xs"
+                        />
+                      </td>
+                      <td className="text-right">
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={valuationValue}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            handleUpdateRound(idx, {
+                              preMoneyValuation: val,
+                              ...(isSafe ? { valuationCap: val } : {}),
+                            });
+                          }}
+                          className="editorial-input font-mono-num h-7 w-32 text-right text-xs"
+                        />
+                      </td>
+                      <td className="text-right">
+                        {isSafe ? (
+                          <input
+                            type="number"
+                            step="any"
+                            min={0}
+                            max={90}
+                            value={round.discountPct ?? 0}
+                            onChange={(e) =>
+                              handleUpdateRound(idx, {
+                                discountPct: Math.min(90, Math.max(0, Number(e.target.value) || 0)),
+                              })
+                            }
+                            className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+                          />
+                        ) : (
+                          <span style={{ color: 'var(--text-faint)' }}>—</span>
+                        )}
+                      </td>
+                      <td className="text-right">
+                        {!isSafe ? (
+                          <input
+                            type="number"
+                            step="any"
+                            min={0}
+                            max={50}
+                            value={round.optionPoolRefreshPct ?? 0}
+                            onChange={(e) =>
+                              handleUpdateRound(idx, {
+                                optionPoolRefreshPct: Math.min(50, Math.max(0, Number(e.target.value) || 0)),
+                              })
+                            }
+                            className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+                          />
+                        ) : (
+                          <span style={{ color: 'var(--text-faint)' }}>—</span>
+                        )}
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRound(idx)}
+                          className="editorial-btn h-7 px-2 text-xs"
+                          style={{ color: 'var(--crimson)' }}
+                          title="Delete round"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {capTable && (
+          <div className="p-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                Cap Table Ownership Waterfall
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num">
+                <span className="px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                  Total Raised: <strong>{formatCompactMoney(capTable.totalRaised, cur)}</strong>
+                </span>
+                <span
+                  className="px-2 py-0.5 rounded"
+                  style={{
+                    backgroundColor: capTable.totalFounderDilutionPct > 45 ? 'var(--amber-soft)' : 'var(--accent-soft)',
+                    color: capTable.totalFounderDilutionPct > 45 ? 'var(--amber)' : 'var(--accent)',
+                  }}
+                >
+                  Founder Dilution: <strong>{formatPct(capTable.totalFounderDilutionPct, 1)}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="editorial-table">
+                <thead>
+                  <tr>
+                    <th>Round</th>
+                    <th className="text-right">Month</th>
+                    <th>Instrument</th>
+                    <th className="text-right">Raised</th>
+                    <th className="text-right">Post-Money Valuation</th>
+                    <th className="text-right">Founders %</th>
+                    <th className="text-right">Option Pool %</th>
+                    <th className="text-right">SAFE Holders %</th>
+                    <th className="text-right">Investors %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {capTable.snapshots.map((snap) => (
+                    <tr key={`${snap.roundId}-${snap.month}`}>
+                      <td className="font-medium">{snap.name}</td>
+                      <td className="text-right font-mono-num">M{snap.month}</td>
+                      <td className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        {instrumentLabel(snap.instrument)}
+                      </td>
+                      <td className="text-right font-mono-num">
+                        {snap.amount > 0 ? formatMoney(snap.amount, cur) : '—'}
+                      </td>
+                      <td className="text-right font-mono-num">
+                        {snap.postMoneyValuation > 0 ? formatMoney(snap.postMoneyValuation, cur) : '—'}
+                      </td>
+                      <td className="text-right font-mono-num font-semibold" style={{ color: 'var(--accent)' }}>
+                        {formatPct(snap.foundersPct, 2)}
+                      </td>
+                      <td className="text-right font-mono-num">{formatPct(snap.optionPoolPct, 2)}</td>
+                      <td className="text-right font-mono-num" style={{ color: snap.safeHoldersPct > 0 ? 'var(--amber)' : 'var(--text-faint)' }}>
+                        {formatPct(snap.safeHoldersPct, 2)}
+                      </td>
+                      <td className="text-right font-mono-num font-medium">{formatPct(snap.investorsPct, 2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 5. Actuals CSV Import & Budget-vs-Actuals Variance */}
       <section className="editorial-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

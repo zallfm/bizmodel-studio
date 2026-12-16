@@ -3,7 +3,7 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, HelpCircle, Save, XCircle } from 'lucide-react';
 import {
   Bar,
@@ -27,13 +27,36 @@ import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.j
 
 export interface BusinessCaseWorkbenchProps {
   model: BusinessModel;
+  liveBusinessCase?: BusinessCaseResult | null | undefined;
+  liveDiscountRatePct?: number | undefined;
   onSaveModel: (nextModel: BusinessModel) => Promise<void>;
 }
 
-export function BusinessCaseWorkbench({ model, onSaveModel }: BusinessCaseWorkbenchProps) {
+function isBusinessCaseDirty(draft: BusinessCaseConfig, saved: BusinessCaseConfig): boolean {
+  return (
+    draft.name !== saved.name ||
+    Math.abs(draft.initialInvestment - saved.initialInvestment) > 1e-6 ||
+    Math.abs(draft.discountRatePct - saved.discountRatePct) > 1e-6 ||
+    draft.horizonYears !== saved.horizonYears ||
+    Math.abs((draft.oneTimeResidualValue ?? 0) - (saved.oneTimeResidualValue ?? 0)) > 1e-6 ||
+    Math.abs(draft.annualBenefit - saved.annualBenefit) > 1e-6 ||
+    Math.abs(draft.annualOperatingCost - saved.annualOperatingCost) > 1e-6 ||
+    Math.abs(draft.annualBenefitGrowthPct - saved.annualBenefitGrowthPct) > 1e-6 ||
+    Math.abs(draft.annualCostGrowthPct - saved.annualCostGrowthPct) > 1e-6 ||
+    Math.abs((draft.bearMultiplier ?? 0.75) - (saved.bearMultiplier ?? 0.75)) > 1e-6 ||
+    Math.abs((draft.bullMultiplier ?? 1.25) - (saved.bullMultiplier ?? 1.25)) > 1e-6
+  );
+}
+
+export function BusinessCaseWorkbench({
+  model,
+  liveBusinessCase,
+  liveDiscountRatePct,
+  onSaveModel,
+}: BusinessCaseWorkbenchProps) {
   const cur = model.metadata.currency;
   const [draft, setDraft] = useState<BusinessCaseConfig>(model.businessCase);
-  const [result, setResult] = useState<BusinessCaseResult | null>(null);
+  const [fetchedResult, setFetchedResult] = useState<BusinessCaseResult | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [syncedKey, setSyncedKey] = useState(`${model.metadata.id}:${model.metadata.updatedAt}`);
@@ -48,21 +71,31 @@ export function BusinessCaseWorkbench({ model, onSaveModel }: BusinessCaseWorkbe
     api
       .evaluateBusinessCase(model.metadata.id)
       .then((res) => {
-        if (!cancelled) setResult(res);
+        if (!cancelled) setFetchedResult(res);
       })
       .catch(() => {
-        if (!cancelled) setResult(null);
+        if (!cancelled) setFetchedResult(null);
       });
     return () => {
       cancelled = true;
     };
   }, [model.metadata.id, model.metadata.updatedAt]);
 
+  const result = liveBusinessCase ?? fetchedResult;
+  const isDirty = useMemo(() => isBusinessCaseDirty(draft, model.businessCase), [draft, model.businessCase]);
+  const hasWaccOverride =
+    liveDiscountRatePct !== undefined &&
+    Math.abs(liveDiscountRatePct - model.businessCase.discountRatePct) > 1e-4;
+
   const handleSave = async () => {
     setSaving(true);
     try {
       await onSaveModel({
         ...model,
+        financials: {
+          ...model.financials,
+          waccPct: draft.discountRatePct,
+        },
         businessCase: draft,
       });
     } finally {
@@ -164,10 +197,20 @@ export function BusinessCaseWorkbench({ model, onSaveModel }: BusinessCaseWorkbe
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Editable Business Case Inputs */}
         <div className="editorial-card p-4 lg:col-span-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Capital Budgeting Parameters
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="font-serif-editorial text-xl leading-tight">
+                Capital Budgeting Parameters
+              </h2>
+              {isDirty && (
+                <span
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+                  style={{ backgroundColor: 'var(--amber-soft)', color: 'var(--amber)' }}
+                >
+                  Unsaved Changes
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={handleSave}
@@ -178,6 +221,20 @@ export function BusinessCaseWorkbench({ model, onSaveModel }: BusinessCaseWorkbe
               <span>{saving ? 'Saving...' : 'Save & Recompute'}</span>
             </button>
           </div>
+
+          {hasWaccOverride && (
+            <div
+              className="text-xs px-3 py-1.5 rounded border"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                borderColor: 'var(--accent)',
+                color: 'var(--accent)',
+              }}
+            >
+              Live Driver Rail WACC override active: <strong>{liveDiscountRatePct.toFixed(1)}%</strong> (saved:{' '}
+              {model.businessCase.discountRatePct.toFixed(1)}%). NPV &amp; DCF metrics reflect the live override.
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <label className="col-span-2 space-y-1">

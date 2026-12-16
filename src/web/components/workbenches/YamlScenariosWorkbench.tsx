@@ -10,12 +10,19 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileSpreadsheet,
   RefreshCw,
   Save,
 } from 'lucide-react';
-import type { BusinessModel, ScenarioComparison } from '../../../domain/types.js';
+import type {
+  BusinessModel,
+  ProjectionResult,
+  ScenarioComparison,
+  ScenarioName,
+} from '../../../domain/types.js';
 import { api } from '../../api.js';
 import {
+  downloadBinaryBlob,
   downloadTextFile,
   formatMoney,
   formatMultiple,
@@ -24,13 +31,23 @@ import {
 
 export interface YamlScenariosWorkbenchProps {
   model: BusinessModel;
+  scenario: ScenarioName;
+  blendActuals?: boolean | undefined;
   onModelRefreshed: (nextModel: BusinessModel) => void;
 }
 
 type ExportFormatKey = 'memo' | 'html' | 'csv' | 'specforge' | 'mermaid';
 
+function formatRunwayCell(p: ProjectionResult): string {
+  if (p.cashOutMonth !== null) return `Cliff M${p.cashOutMonth}`;
+  if (p.runwayMonths !== null) return `${p.runwayMonths} mo`;
+  return 'Self-sustaining';
+}
+
 export function YamlScenariosWorkbench({
   model,
+  scenario,
+  blendActuals,
   onModelRefreshed,
 }: YamlScenariosWorkbenchProps) {
   const cur = model.metadata.currency;
@@ -45,6 +62,8 @@ export function YamlScenariosWorkbench({
   const [exportFiles, setExportFiles] = useState<Record<string, string>>({});
   const [activeExportFile, setActiveExportFile] = useState<string>('');
   const [exportLoading, setExportLoading] = useState(false);
+  const [xlsxLoading, setXlsxLoading] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const loadYamlAndScenarios = () => {
@@ -69,23 +88,39 @@ export function YamlScenariosWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.metadata.id, model.metadata.updatedAt]);
 
-  const loadExport = async (fmt: ExportFormatKey) => {
+  const loadExport = async (fmt: ExportFormatKey, targetScenario: ScenarioName = scenario) => {
     setExportFormat(fmt);
     setExportLoading(true);
+    setExportError(null);
     try {
-      const res = await api.exportModel(model.metadata.id, fmt);
+      const res = await api.exportModel(model.metadata.id, fmt, targetScenario);
       setExportFiles(res.files);
       const firstKey = Object.keys(res.files)[0] ?? '';
       setActiveExportFile(firstKey);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to generate export');
     } finally {
       setExportLoading(false);
     }
   };
 
   useEffect(() => {
-    loadExport('memo').catch(() => undefined);
+    loadExport(exportFormat, scenario).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.metadata.id, model.metadata.updatedAt]);
+  }, [model.metadata.id, model.metadata.updatedAt, scenario]);
+
+  const handleDownloadExcel = async () => {
+    setXlsxLoading(true);
+    setExportError(null);
+    try {
+      const blob = await api.downloadExcelWorkbook(model.metadata.id, scenario, blendActuals);
+      downloadBinaryBlob(`${model.metadata.id}-${scenario}.xlsx`, blob);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to download Excel workbook');
+    } finally {
+      setXlsxLoading(false);
+    }
+  };
 
   const handleSaveYaml = async () => {
     setYamlSaving(true);
@@ -157,7 +192,7 @@ export function YamlScenariosWorkbench({
                   ['Rule of 40', formatPct(comparison.bear.metrics.ruleOf40, 1), formatPct(comparison.base.metrics.ruleOf40, 1), formatPct(comparison.bull.metrics.ruleOf40, 1)],
                   ['Burn Multiple', formatMultiple(comparison.bear.metrics.burnMultiple, 'x', 2), formatMultiple(comparison.base.metrics.burnMultiple, 'x', 2), formatMultiple(comparison.bull.metrics.burnMultiple, 'x', 2)],
                   ['Ending Cash', formatMoney(comparison.bear.endingCash, cur), formatMoney(comparison.base.endingCash, cur), formatMoney(comparison.bull.endingCash, cur)],
-                  ['Runway / Cash-Out', comparison.bear.cashOutMonth ? `Cliff M${comparison.bear.cashOutMonth}` : 'Self-sustaining', comparison.base.cashOutMonth ? `Cliff M${comparison.base.cashOutMonth}` : 'Self-sustaining', comparison.bull.cashOutMonth ? `Cliff M${comparison.bull.cashOutMonth}` : 'Self-sustaining'],
+                  ['Runway / Cash-Out', formatRunwayCell(comparison.bear), formatRunwayCell(comparison.base), formatRunwayCell(comparison.bull)],
                   ['Break-Even Month', comparison.bear.breakEvenMonth ? `M${comparison.bear.breakEvenMonth}` : 'Beyond', comparison.base.breakEvenMonth ? `M${comparison.base.breakEvenMonth}` : 'Beyond', comparison.bull.breakEvenMonth ? `M${comparison.bull.breakEvenMonth}` : 'Beyond'],
                 ].map(([label, bearVal, baseVal, bullVal]) => (
                   <tr key={String(label)}>
@@ -235,23 +270,65 @@ export function YamlScenariosWorkbench({
         <div className="editorial-card p-4 flex flex-col space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-serif-editorial text-xl leading-tight">
-                Export Center &amp; SpecForge Bridge
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="font-serif-editorial text-xl leading-tight">
+                  Export Center &amp; SpecForge Bridge
+                </h2>
+                <span
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded uppercase tracking-wider"
+                  style={{
+                    backgroundColor:
+                      scenario === 'bear'
+                        ? 'var(--amber-soft)'
+                        : scenario === 'bull'
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-subtle)',
+                    color:
+                      scenario === 'bear'
+                        ? 'var(--amber)'
+                        : scenario === 'bull'
+                          ? 'var(--accent)'
+                          : 'var(--text-primary)',
+                  }}
+                >
+                  {scenario.toUpperCase()}
+                </span>
+              </div>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Preview or download Board Memos, HTML Reports, CSV Packs, &amp; SpecForge artifacts
+                Preview or download live Excel Workbooks, Board Memos, HTML Reports, CSV Packs, &amp; SpecForge artifacts
               </p>
             </div>
-            <a
-              href="/docs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="editorial-btn h-7 text-xs no-underline"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Swagger /docs</span>
-            </a>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                disabled={xlsxLoading}
+                className="editorial-btn editorial-btn-primary h-7 text-xs"
+                title={`Download ${model.metadata.id}-${scenario}.xlsx with live Excel formulas`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{xlsxLoading ? 'Exporting...' : 'Download Excel (.xlsx)'}</span>
+              </button>
+              <a
+                href="/docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="editorial-btn h-7 text-xs no-underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Swagger /docs</span>
+              </a>
+            </div>
           </div>
+
+          {exportError && (
+            <div
+              className="text-xs px-3 py-2 rounded border"
+              style={{ backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)', borderColor: 'var(--crimson)' }}
+            >
+              {exportError}
+            </div>
+          )}
 
           {/* Export Format Selector */}
           <div className="flex flex-wrap items-center gap-1.5">

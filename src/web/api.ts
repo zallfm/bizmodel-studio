@@ -9,6 +9,7 @@ import type {
   AiAdvisoryResponse,
   BusinessCaseResult,
   BusinessModel,
+  CapTableWaterfallResult,
   DriverOverrides,
   GoalSeekResult,
   GoalSeekTargetMetric,
@@ -72,6 +73,7 @@ export interface CreateModelRequest {
 export interface EvaluationResponse {
   projection: ProjectionResult;
   lint: ModelLintReport;
+  businessCase?: BusinessCaseResult | undefined;
 }
 
 export interface TornadoResponse {
@@ -413,14 +415,69 @@ export const api = {
     );
   },
 
+  // 22b. GET /api/v1/models/{id}/actuals-variance
+  getActualsVariance(
+    id: string,
+    scenario?: ScenarioName,
+    blendActuals?: boolean,
+  ): Promise<ActualsVarianceReport> {
+    const params = new URLSearchParams();
+    if (scenario) params.set('scenario', scenario);
+    if (blendActuals) params.set('blendActuals', 'true');
+    const qs = params.toString();
+    return requestJson<ActualsVarianceReport>(
+      `/api/v1/models/${encodeURIComponent(id)}/actuals-variance${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  // 22c. GET /api/v1/models/{id}/cap-table
+  getCapTable(id: string): Promise<CapTableWaterfallResult> {
+    return requestJson<CapTableWaterfallResult>(
+      `/api/v1/models/${encodeURIComponent(id)}/cap-table`,
+    );
+  },
+
   // 23. GET /api/v1/models/{id}/export/{format}
   exportModel(
     id: string,
     format: 'memo' | 'html' | 'csv' | 'specforge' | 'mermaid',
+    scenario?: ScenarioName,
   ): Promise<ExportResponse> {
+    const params = new URLSearchParams();
+    if (scenario) params.set('scenario', scenario);
+    const qs = params.toString();
     return requestJson<ExportResponse>(
-      `/api/v1/models/${encodeURIComponent(id)}/export/${encodeURIComponent(format)}`,
+      `/api/v1/models/${encodeURIComponent(id)}/export/${encodeURIComponent(format)}${qs ? `?${qs}` : ''}`,
     );
+  },
+
+  // 23b. GET /api/v1/models/{id}/export/xlsx
+  async downloadExcelWorkbook(
+    id: string,
+    scenario: ScenarioName = 'base',
+    blendActuals?: boolean,
+  ): Promise<Blob> {
+    const params = new URLSearchParams({ scenario });
+    if (blendActuals) params.set('blendActuals', 'true');
+    const res = await fetch(
+      `/api/v1/models/${encodeURIComponent(id)}/export/xlsx?${params.toString()}`,
+    );
+    if (!res.ok) {
+      const text = await res.text();
+      let errMsg = res.statusText;
+      let errCode = 'HTTP_ERROR';
+      if (text.trim().length > 0) {
+        try {
+          const parsed = JSON.parse(text) as { error?: { code?: string; message?: string } };
+          errCode = parsed.error?.code ?? errCode;
+          errMsg = parsed.error?.message ?? text;
+        } catch {
+          errMsg = text;
+        }
+      }
+      throw new ApiError(res.status, errCode, errMsg);
+    }
+    return res.blob();
   },
 
   // 24. GET /api/v1/skills
