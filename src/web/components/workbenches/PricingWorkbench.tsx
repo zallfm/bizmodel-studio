@@ -255,7 +255,7 @@ export function PricingWorkbench({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="editorial-table">
+          <table className="editorial-table [&_th]:px-2 [&_td]:px-2">
             <thead>
               <tr>
                 <th>Tier Name</th>
@@ -354,7 +354,7 @@ export function PricingWorkbench({
                           })
                         }
                         placeholder="Seats, token overage..."
-                        className="editorial-input h-7 w-44 text-xs"
+                        className="editorial-input h-7 w-full min-w-[260px] text-xs"
                       />
                     </td>
                     <td className="text-right">
@@ -425,12 +425,14 @@ export function PricingWorkbench({
         {vw && vw.curvePoints.length > 0 ? (
           <div className="h-[300px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={vw.curvePoints} margin={{ top: 14, right: 20, left: 4, bottom: 4 }}>
+              <LineChart data={vw.curvePoints} margin={{ top: 28, right: 24, left: 10, bottom: 8 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="price"
                   type="number"
                   domain={['dataMin', 'dataMax']}
+                  padding={{ left: 20, right: 16 }}
+                  tickMargin={6}
                   tickFormatter={(v: number) => formatMoney(v, cur)}
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                 />
@@ -455,7 +457,12 @@ export function PricingWorkbench({
                 <ReferenceLine x={vw.pmc} stroke="#B45309" strokeDasharray="3 3" label={{ value: `PMC ${formatMoney(vw.pmc, cur)}`, fill: '#B45309', fontSize: 10, position: 'top' }} />
                 <ReferenceLine x={vw.opp} stroke="#0F5132" strokeWidth={2} label={{ value: `OPP ${formatMoney(vw.opp, cur)}`, fill: 'var(--accent)', fontSize: 10, position: 'top' }} />
                 <ReferenceLine x={vw.pme} stroke="#B91C1C" strokeDasharray="3 3" label={{ value: `PME ${formatMoney(vw.pme, cur)}`, fill: '#B91C1C', fontSize: 10, position: 'top' }} />
-                <ReferenceLine x={draftStats.blendedArpa} stroke="#18221F" strokeDasharray="5 2" label={{ value: 'ARPA', fill: 'var(--text-primary)', fontSize: 10, position: 'insideBottomRight' }} />
+                <ReferenceLine
+                  x={draftStats.blendedArpa}
+                  stroke="#18221F"
+                  strokeDasharray="5 2"
+                  label={{ value: 'ARPA', fill: 'var(--text-primary)', fontSize: 10, position: 'insideTopRight', dy: 14 }}
+                />
                 <Line type="monotone" dataKey="tooCheapPct" name="Too Cheap" stroke="#B45309" strokeWidth={2} dot={false} />
                 <Line type="monotone" dataKey="notCheapPct" name="Not Cheap" stroke="#0F5132" strokeWidth={2} dot={false} />
                 <Line type="monotone" dataKey="expensivePct" name="Expensive" stroke="#0284C7" strokeWidth={2} dot={false} />

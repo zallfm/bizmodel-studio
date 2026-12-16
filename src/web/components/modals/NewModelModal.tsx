@@ -108,7 +108,7 @@ export function NewModelModal({
       aria-label="Create New Financial Model"
     >
       <div
-        className="editorial-card w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="editorial-card w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]"
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
         <div
@@ -180,13 +180,16 @@ export function NewModelModal({
                       backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                     }}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col">
                       <span className="font-semibold text-xs">{tpl.name}</span>
-                      <span className="text-[10px] font-mono-num uppercase px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-muted)' }}>
+                      <span
+                        className="inline-block w-fit mt-1 text-[10px] font-mono-num uppercase px-1.5 py-0.5 rounded whitespace-nowrap"
+                        style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-muted)' }}
+                      >
                         {tpl.industry}
                       </span>
                     </div>
-                    <p className="text-[11px] mt-1 line-clamp-2" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
                       {tpl.description}
                     </p>
                   </button>

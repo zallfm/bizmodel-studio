@@ -116,21 +116,21 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
   return (
     <div className="space-y-4">
       {/* 6 KPI Cards */}
-      <section aria-label="Board KPI Summary" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+      <section aria-label="Board KPI Summary" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {/* 1. Ending ARR */}
         <div className="editorial-card p-3.5 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
               Ending ARR (M{projection.horizonMonths})
             </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase" style={badgeStyle('emerald')}>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase whitespace-nowrap shrink-0" style={badgeStyle('emerald')}>
               {projection.scenario}
             </span>
           </div>
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {formatCompactMoney(m.endingArr, cur)}
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between font-mono-num" style={{ color: 'var(--text-muted)' }}>
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3 font-mono-num" style={{ color: 'var(--text-muted)' }}>
             <span>MRR {formatCompactMoney(m.endingMrr, cur)}</span>
             <span>{Math.round(m.endingCustomers)} cust</span>
           </div>
@@ -142,7 +142,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
             <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
               {projection.cashOutMonth !== null ? 'Cash-Out Cliff' : 'Cash Runway'}
             </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={badgeStyle(runwayTone)}>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap shrink-0" style={badgeStyle(runwayTone)}>
               {projection.cashOutMonth !== null
                 ? `M${projection.cashOutMonth}`
                 : projection.runwayMonths !== null
@@ -153,7 +153,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {formatCompactMoney(projection.endingCash, cur)}
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between font-mono-num" style={{ color: 'var(--text-muted)' }}>
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3 font-mono-num" style={{ color: 'var(--text-muted)' }}>
             <span>
               BEP: {projection.breakEvenMonth !== null ? `M${projection.breakEvenMonth}` : 'Beyond'}
             </span>
@@ -167,14 +167,14 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
             <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
               LTV : CAC
             </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num" style={badgeStyle(ltvTone)}>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num whitespace-nowrap shrink-0" style={badgeStyle(ltvTone)}>
               {m.cacPaybackMonths.toFixed(1)} mo payback
             </span>
           </div>
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {formatMultiple(m.ltvToCac, 'x', 2)}
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between font-mono-num" style={{ color: 'var(--text-muted)' }}>
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3 font-mono-num" style={{ color: 'var(--text-muted)' }}>
             <span>LTV {formatCompactMoney(m.ltv, cur)}</span>
             <span>CAC {formatCompactMoney(m.cac, cur)}</span>
           </div>
@@ -187,7 +187,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
               NRR / GRR
             </span>
             <span
-              className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num"
+              className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num whitespace-nowrap shrink-0"
               style={badgeStyle(m.nrrPct >= 100 ? 'emerald' : 'amber')}
             >
               GM {formatPct(m.grossMarginPct, 1)}
@@ -196,7 +196,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {formatPct(m.nrrPct, 1)}
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between font-mono-num" style={{ color: 'var(--text-muted)' }}>
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3 font-mono-num" style={{ color: 'var(--text-muted)' }}>
             <span>GRR {formatPct(m.grrPct, 1)}</span>
             <span>ARPA {formatMoney(m.blendedArpa, cur)}</span>
           </div>
@@ -209,7 +209,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
               Rule of 40
             </span>
             <span
-              className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num"
+              className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num whitespace-nowrap shrink-0"
               style={badgeStyle(r40Tone)}
             >
               Burn {formatMultiple(m.burnMultiple, 'x', 2)}
@@ -218,7 +218,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {formatPct(m.ruleOf40, 1)}
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between font-mono-num" style={{ color: 'var(--text-muted)' }}>
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3 font-mono-num" style={{ color: 'var(--text-muted)' }}>
             <span>Magic {m.magicNumber.toFixed(2)}</span>
             <span>Dilution {formatPct(m.totalEquityDilutionPct, 1)}</span>
           </div>
@@ -230,15 +230,15 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
             <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
               Model Linter
             </span>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num" style={badgeStyle(lintTone)}>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num whitespace-nowrap shrink-0" style={badgeStyle(lintTone)}>
               Grade {lint.grade}
             </span>
           </div>
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {lint.score}/100
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-2" style={{ color: 'var(--text-muted)' }}>
-            <span className="truncate font-medium">
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3" style={{ color: 'var(--text-muted)' }}>
+            <span className="font-medium whitespace-nowrap">
               {lint.status === 'INVESTOR_READY'
                 ? 'Investor Ready'
                 : lint.status === 'NEEDS_REVISION'
@@ -256,7 +256,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Stacked ARR Bridge */}
         <div className="editorial-card p-4">
-          <div className="flex items-baseline justify-between gap-2 mb-3">
+          <div className="flex items-start justify-between gap-2 min-h-[44px] mb-3">
             <div>
               <h2 className="font-serif-editorial text-xl leading-tight">
                 Monthly ARR Bridge & Momentum
@@ -265,17 +265,18 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                 New ARR, expansion, and churn/contraction flows vs. ending ARR
               </p>
             </div>
-            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+            <span className="font-mono-num text-xs whitespace-nowrap shrink-0" style={{ color: 'var(--text-muted)' }}>
               {projection.horizonMonths} Months
             </span>
           </div>
 
           <div className="h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={arrBridgeData} stackOffset="sign" margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+              <ComposedChart data={arrBridgeData} stackOffset="sign" maxBarSize={8} margin={{ top: 18, right: 16, left: 6, bottom: 4 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="monthLabel"
+                  padding={{ left: 6, right: 8 }}
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                   interval={Math.max(0, Math.floor(arrBridgeData.length / 7) - 1)}
                 />
@@ -283,14 +284,14 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   yAxisId="flow"
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                   tickFormatter={(v: number) => formatCompactMoney(v, cur)}
-                  width={68}
+                  width={64}
                 />
                 <YAxis
                   yAxisId="arr"
                   orientation="right"
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                   tickFormatter={(v: number) => formatCompactMoney(v, cur)}
-                  width={68}
+                  width={70}
                 />
                 <Tooltip
                   contentStyle={{
@@ -304,9 +305,9 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine yAxisId="flow" y={0} stroke="var(--border-strong)" />
-                <Bar yAxisId="flow" dataKey="newArr" name="New ARR" stackId="a" fill="#0F5132" radius={[2, 2, 0, 0]} />
-                <Bar yAxisId="flow" dataKey="expansionArr" name="Expansion ARR" stackId="a" fill="#34D399" radius={[2, 2, 0, 0]} />
-                <Bar yAxisId="flow" dataKey="churnContractionArr" name="Churn & Contraction" stackId="a" fill="#B91C1C" />
+                <Bar yAxisId="flow" dataKey="newArr" name="New ARR" stackId="a" maxBarSize={8} fill="#0F5132" radius={[2, 2, 0, 0]} />
+                <Bar yAxisId="flow" dataKey="expansionArr" name="Expansion ARR" stackId="a" maxBarSize={8} fill="#34D399" radius={[2, 2, 0, 0]} />
+                <Bar yAxisId="flow" dataKey="churnContractionArr" name="Churn & Contraction" stackId="a" maxBarSize={8} fill="#B91C1C" />
                 <Line
                   yAxisId="arr"
                   type="monotone"
@@ -323,7 +324,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
 
         {/* Cash & Runway Trajectory */}
         <div className="editorial-card p-4">
-          <div className="flex items-baseline justify-between gap-2 mb-3">
+          <div className="flex items-start justify-between gap-2 min-h-[44px] mb-3">
             <div>
               <h2 className="font-serif-editorial text-xl leading-tight">
                 Cash Balance & Deferred Revenue Trajectory
@@ -332,14 +333,14 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                 Ending cash balance with fundraising round milestones & zero-cash cliff
               </p>
             </div>
-            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+            <span className="font-mono-num text-xs whitespace-nowrap shrink-0" style={{ color: 'var(--text-muted)' }}>
               Raised {formatCompactMoney(projection.totalFundraising, cur)}
             </span>
           </div>
 
           <div className="h-[280px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={cashTrajectoryData} margin={{ top: 14, right: 12, left: 4, bottom: 0 }}>
+              <AreaChart data={cashTrajectoryData} margin={{ top: 28, right: 20, left: 8, bottom: 4 }}>
                 <defs>
                   <linearGradient id="cashFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#0F5132" stopOpacity={0.32} />
@@ -357,6 +358,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   interval={Math.max(0, Math.floor(cashTrajectoryData.length / 7) - 1)}
                 />
                 <YAxis
+                  domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.18)]}
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                   tickFormatter={(v: number) => formatCompactMoney(v, cur)}
                   width={72}
@@ -372,7 +374,19 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   formatter={(value: number, name: string) => [formatMoney(value, cur), name]}
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <ReferenceLine y={0} stroke="#B91C1C" strokeDasharray="4 4" label={{ value: '$0 Cliff', fill: '#B91C1C', fontSize: 10, position: 'insideTopLeft' }} />
+                <ReferenceLine
+                  y={0}
+                  stroke="#B91C1C"
+                  strokeDasharray="4 4"
+                  label={{
+                    value: '$0 Cliff',
+                    fill: '#B91C1C',
+                    fontSize: 10,
+                    position: 'insideBottomRight',
+                    dy: -6,
+                    dx: -4,
+                  }}
+                />
                 {model.fundraising.map((round) => (
                   <ReferenceLine
                     key={round.id}
@@ -381,9 +395,24 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                     strokeDasharray="3 3"
                     label={{
                       value: `${round.name} (${formatCompactMoney(round.amount, cur)})`,
-                      fill: 'var(--accent)',
-                      fontSize: 10,
-                      position: 'top',
+                      content: (props) => {
+                        const vb = (props as { viewBox?: { x?: number; y?: number } }).viewBox;
+                        const vx = vb?.x ?? 0;
+                        const vy = vb?.y ?? 0;
+                        const anchorLeft = round.month <= 8;
+                        return (
+                          <text
+                            x={anchorLeft ? vx + 6 : vx}
+                            y={vy - 8}
+                            textAnchor={anchorLeft ? 'start' : 'middle'}
+                            fill="var(--accent)"
+                            fontSize={10}
+                            fontWeight={600}
+                          >
+                            {`${round.name} (${formatCompactMoney(round.amount, cur)})`}
+                          </text>
+                        );
+                      },
                     }}
                   />
                 ))}

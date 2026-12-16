@@ -96,7 +96,7 @@ export function HeaderBar({
             aria-label="Active Financial Model"
             value={selectedModelId}
             onChange={(e) => onSelectModel(e.target.value)}
-            className="editorial-input h-7 py-0 px-2 text-xs font-medium max-w-[180px] truncate"
+            className="editorial-input h-7 py-0 px-2 text-xs font-medium max-w-[215px] truncate"
           >
             {models.length === 0 ? (
               <option value="">No models</option>

@@ -98,6 +98,26 @@ body {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
+input[type="number"].editorial-input {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type="number"].editorial-input::-webkit-inner-spin-button,
+input[type="number"].editorial-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+select.editorial-input {
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .editorial-btn {
   display: inline-flex;
   align-items: center;

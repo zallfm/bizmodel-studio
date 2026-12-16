@@ -525,13 +525,18 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       <option key={pt} value={pt}>{pt}</option>
                     ))}
                   </select>
+                </div>
 
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-medium shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    Pivot Trigger:
+                  </span>
                   <input
                     type="text"
                     value={a.pivotTrigger ?? ''}
                     onChange={(e) => handleUpdateAssumption(idx, { pivotTrigger: e.target.value })}
                     placeholder="Pivot trigger threshold..."
-                    className="editorial-input h-7 text-xs flex-1 min-w-[160px]"
+                    className="editorial-input h-8 text-xs flex-1"
                   />
                 </div>
               </div>
@@ -574,77 +579,96 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="editorial-table">
-            <thead>
-              <tr>
-                <th>Experiment &amp; MVP Hypothesis</th>
-                <th>Linked LOFA</th>
-                <th>Metric</th>
-                <th className="text-right">Baseline</th>
-                <th className="text-right">Target</th>
-                <th className="text-right">Observed</th>
-                <th className="text-right">N</th>
-                <th>Status</th>
-                <th className="text-right">Del</th>
-              </tr>
-            </thead>
-            <tbody>
-              {draft.experiments.map((exp, idx) => (
-                <tr key={exp.id}>
-                  <td className="space-y-1 min-w-[230px]">
-                    <input
-                      type="text"
-                      value={exp.name}
-                      onChange={(e) => handleUpdateExperiment(idx, { name: e.target.value })}
-                      className="editorial-input h-7 w-full text-xs font-medium"
-                    />
-                    <input
-                      type="text"
-                      value={exp.hypothesis}
-                      onChange={(e) => handleUpdateExperiment(idx, { hypothesis: e.target.value })}
-                      placeholder="[MVP Type] Falsifiable hypothesis..."
-                      className="editorial-input h-6 w-full text-[11px]"
-                    />
-                  </td>
-                  <td>
-                    <select
-                      value={exp.assumptionId}
-                      onChange={(e) => handleUpdateExperiment(idx, { assumptionId: e.target.value })}
-                      className="editorial-input h-7 text-xs max-w-[150px]"
-                    >
-                      {draft.assumptions.map((a) => (
-                        <option key={a.id} value={a.id}>{a.title}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
+        <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
+          {draft.experiments.length === 0 ? (
+            <div className="p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+              No experiments logged yet. Click &ldquo;Add Experiment&rdquo; to design a Build-Measure-Learn test.
+            </div>
+          ) : (
+            draft.experiments.map((exp, idx) => (
+              <div key={exp.id} className="p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label="Experiment Name"
+                    value={exp.name}
+                    onChange={(e) => handleUpdateExperiment(idx, { name: e.target.value })}
+                    placeholder="Experiment name..."
+                    className="editorial-input flex-1 min-w-[200px] h-8 text-xs font-semibold"
+                  />
+                  <select
+                    aria-label="Linked LOFA"
+                    value={exp.assumptionId}
+                    onChange={(e) => handleUpdateExperiment(idx, { assumptionId: e.target.value })}
+                    className="editorial-input w-64 h-8 text-xs"
+                  >
+                    {draft.assumptions.map((a) => (
+                      <option key={a.id} value={a.id}>{a.title}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Experiment Status"
+                    value={exp.status}
+                    onChange={(e) => handleUpdateExperiment(idx, { status: e.target.value as ExperimentStatus })}
+                    className="editorial-input w-28 h-8 text-xs capitalize"
+                  >
+                    {EXPERIMENT_STATUSES.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteExperiment(idx)}
+                    className="editorial-btn h-8 px-2 text-xs shrink-0"
+                    style={{ color: 'var(--crimson)' }}
+                    title="Delete experiment"
+                    aria-label="Delete experiment"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  aria-label="MVP Hypothesis"
+                  value={exp.hypothesis}
+                  onChange={(e) => handleUpdateExperiment(idx, { hypothesis: e.target.value })}
+                  placeholder="[MVP Type] Falsifiable hypothesis..."
+                  className="editorial-input w-full h-8 text-xs"
+                />
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex items-center gap-1.5 flex-1 min-w-[180px]" style={{ color: 'var(--text-muted)' }}>
+                    <span className="font-medium shrink-0">Metric</span>
                     <input
                       type="text"
                       value={exp.metricName}
                       onChange={(e) => handleUpdateExperiment(idx, { metricName: e.target.value })}
-                      className="editorial-input h-7 w-28 text-xs"
+                      className="editorial-input font-mono-num flex-1 min-w-[150px] h-8 text-xs"
                     />
-                  </td>
-                  <td className="text-right">
+                  </label>
+                  <label className="flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    <span className="font-medium">Baseline</span>
                     <input
                       type="number"
                       step="any"
                       value={exp.baselineValue}
                       onChange={(e) => handleUpdateExperiment(idx, { baselineValue: Number(e.target.value) || 0 })}
-                      className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+                      className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
-                  </td>
-                  <td className="text-right">
+                  </label>
+                  <label className="flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    <span className="font-medium">Target</span>
                     <input
                       type="number"
                       step="any"
                       value={exp.targetValue}
                       onChange={(e) => handleUpdateExperiment(idx, { targetValue: Number(e.target.value) || 0 })}
-                      className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+                      className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
-                  </td>
-                  <td className="text-right">
+                  </label>
+                  <label className="flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    <span className="font-medium">Observed</span>
                     <input
                       type="number"
                       step="any"
@@ -655,43 +679,23 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                           actualValue: e.target.value === '' ? undefined : Number(e.target.value),
                         })
                       }
-                      className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+                      className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
-                  </td>
-                  <td className="text-right">
+                  </label>
+                  <label className="flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    <span className="font-medium">Sample N</span>
                     <input
                       type="number"
                       step="1"
                       value={exp.sampleSize}
                       onChange={(e) => handleUpdateExperiment(idx, { sampleSize: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
-                      className="editorial-input font-mono-num h-7 w-14 text-right text-xs"
+                      className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
-                  </td>
-                  <td>
-                    <select
-                      value={exp.status}
-                      onChange={(e) => handleUpdateExperiment(idx, { status: e.target.value as ExperimentStatus })}
-                      className="editorial-input h-7 text-xs capitalize"
-                    >
-                      {EXPERIMENT_STATUSES.map((st) => (
-                        <option key={st} value={st}>{st}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteExperiment(idx)}
-                      className="editorial-btn h-7 px-2 text-xs"
-                      style={{ color: 'var(--crimson)' }}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </label>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
     </div>

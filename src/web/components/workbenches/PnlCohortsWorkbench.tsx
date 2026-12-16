@@ -451,17 +451,17 @@ export function PnlCohortsWorkbench({
         </div>
 
         <div className="overflow-x-auto max-h-[420px]">
-          <table className="editorial-table text-xs [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-[10px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:text-xs [&_td]:whitespace-nowrap">
+          <table className="editorial-table text-[11px] xl:text-xs [&_th]:px-1.5 [&_th]:py-1.5 [&_th]:text-[10px] xl:[&_th]:px-2 [&_td]:px-1.5 [&_td]:py-1.5 xl:[&_td]:px-2 [&_td]:text-[11px] xl:[&_td]:text-xs [&_td]:whitespace-nowrap">
             <thead className="sticky top-0 z-10">
               <tr>
                 <th>Period</th>
                 <th className="text-right">Cust</th>
-                <th className="text-right">End MRR</th>
-                <th className="text-right">End ARR</th>
-                <th className="text-right">Revenue</th>
-                <th className="text-right">Cash Coll.</th>
+                <th className="text-right">MRR</th>
+                <th className="text-right">ARR</th>
+                <th className="text-right">Rev</th>
+                <th className="text-right">Cash In</th>
                 <th className="text-right">Def Δ</th>
-                <th className="text-right">End Def Rev</th>
+                <th className="text-right">Def Rev</th>
                 <th className="text-right">COGS</th>
                 <th className="text-right">GM %</th>
                 <th className="text-right">OpEx</th>
@@ -605,7 +605,7 @@ export function PnlCohortsWorkbench({
                 step="any"
                 value={fullyLoadedMult}
                 onChange={(e) => setFullyLoadedMult(Math.max(1, Number(e.target.value) || 1))}
-                className="editorial-input font-mono-num w-16 h-7 text-right text-xs"
+                className="editorial-input font-mono-num w-20 h-7 text-right text-xs"
               />
               x
             </label>

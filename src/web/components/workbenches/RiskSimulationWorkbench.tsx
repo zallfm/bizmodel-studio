@@ -41,15 +41,25 @@ export interface RiskSimulationWorkbenchProps {
   onApplyGoalSeekDriver: (driver: TornadoDriverKey, value: number) => void;
 }
 
-const DRIVER_OPTIONS: { key: TornadoDriverKey; label: string }[] = [
-  { key: 'monthlyNewCustomers', label: 'New Customers / Mo' },
-  { key: 'monthlyCustomerGrowthRatePct', label: 'Acquisition Growth (%)' },
-  { key: 'monthlyLogoChurnRatePct', label: 'Monthly Logo Churn (%)' },
-  { key: 'monthlyExpansionRatePct', label: 'Monthly Expansion (%)' },
-  { key: 'priceMultiplier', label: 'Price Multiplier (x)' },
-  { key: 'cac', label: 'Customer Acquisition Cost' },
-  { key: 'cogsPctOfRevenue', label: 'COGS (% of Revenue)' },
+const DRIVER_OPTIONS: { key: TornadoDriverKey; label: string; shortLabel: string }[] = [
+  { key: 'monthlyNewCustomers', label: 'New Customers / Mo', shortLabel: 'New Cust / Mo' },
+  { key: 'monthlyCustomerGrowthRatePct', label: 'Acquisition Growth (%)', shortLabel: 'Acq. Growth %' },
+  { key: 'monthlyLogoChurnRatePct', label: 'Monthly Logo Churn (%)', shortLabel: 'Logo Churn %' },
+  { key: 'monthlyExpansionRatePct', label: 'Monthly Expansion (%)', shortLabel: 'Expansion %' },
+  { key: 'priceMultiplier', label: 'Price Multiplier (x)', shortLabel: 'Price Mult (x)' },
+  { key: 'cac', label: 'Customer Acquisition Cost', shortLabel: 'CAC' },
+  { key: 'cogsPctOfRevenue', label: 'COGS (% of Revenue)', shortLabel: 'COGS %' },
 ];
+
+const CONCISE_DRIVER_LABELS: Record<TornadoDriverKey, string> = {
+  monthlyNewCustomers: 'New Cust / Mo',
+  monthlyCustomerGrowthRatePct: 'Acq. Growth %',
+  monthlyLogoChurnRatePct: 'Logo Churn %',
+  monthlyExpansionRatePct: 'Expansion %',
+  priceMultiplier: 'Price Mult (x)',
+  cac: 'CAC',
+  cogsPctOfRevenue: 'COGS %',
+};
 
 const METRIC_OPTIONS: { key: SensitivityTargetMetric; label: string }[] = [
   { key: 'endingArr', label: 'Ending ARR' },
@@ -286,7 +296,8 @@ export function RiskSimulationWorkbench({
   const tornadoChartData = useMemo(
     () =>
       tornadoItems.map((item) => ({
-        label: item.label,
+        label: CONCISE_DRIVER_LABELS[item.driver] ?? item.label,
+        fullLabel: item.label,
         lowDelta: Number((item.lowOutput - item.baseOutput).toFixed(2)),
         highDelta: Number((item.highOutput - item.baseOutput).toFixed(2)),
         lowOutput: item.lowOutput,
@@ -326,7 +337,7 @@ export function RiskSimulationWorkbench({
   return (
     <div className="space-y-4">
       {/* 1. Monte Carlo Simulation */}
-      <section className="editorial-card p-4 space-y-4">
+      <section className="editorial-card p-4 space-y-4 overflow-visible">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-serif-editorial text-xl leading-tight">
@@ -430,9 +441,9 @@ export function RiskSimulationWorkbench({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 overflow-visible">
               {/* 36-Month P10/P50/P90 Time-Series Fan Chart */}
-              <div>
+              <div className="overflow-visible">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
                     {mcResult.monthlyFan?.length ?? 36}-Month P10–P90 Time-Series Fan ({fanMode === 'arr' ? 'ARR' : 'Cash'})
@@ -462,9 +473,9 @@ export function RiskSimulationWorkbench({
                     ))}
                   </div>
                 </div>
-                <div className="h-[240px]">
+                <div className="h-[240px] overflow-visible">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={monthlyFanData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                    <AreaChart data={monthlyFanData} margin={{ top: 22, right: 16, left: 4, bottom: 4 }}>
                       <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                       <XAxis
                         dataKey="monthLabel"
@@ -477,6 +488,7 @@ export function RiskSimulationWorkbench({
                         width={68}
                       />
                       <Tooltip
+                        wrapperStyle={{ zIndex: 40 }}
                         contentStyle={{
                           backgroundColor: 'var(--bg-surface)',
                           borderColor: 'var(--border-strong)',
@@ -538,7 +550,12 @@ export function RiskSimulationWorkbench({
                       margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
                     >
                       <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="bucket" tick={{ fill: 'var(--chart-axis)', fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }} />
+                      <XAxis
+                        dataKey="bucket"
+                        minTickGap={18}
+                        interval="preserveStartEnd"
+                        tick={{ fill: 'var(--chart-axis)', fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }}
+                      />
                       <YAxis tickFormatter={(v: number) => `${v}%`} tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }} width={42} />
                       <Tooltip
                         contentStyle={{
@@ -605,6 +622,7 @@ export function RiskSimulationWorkbench({
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" horizontal={false} />
                 <XAxis
                   type="number"
+                  minTickGap={24}
                   tick={{ fill: 'var(--chart-axis)', fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }}
                   tickFormatter={(v: number) =>
                     tornadoMetric === 'endingArr' || tornadoMetric === 'endingCash'
@@ -615,7 +633,7 @@ export function RiskSimulationWorkbench({
                 <YAxis
                   type="category"
                   dataKey="label"
-                  width={150}
+                  width={116}
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11 }}
                 />
                 <Tooltip
@@ -626,7 +644,11 @@ export function RiskSimulationWorkbench({
                     fontSize: 12,
                     fontFamily: 'JetBrains Mono, monospace',
                   }}
+                  labelFormatter={(label, payload) =>
+                    String((payload?.[0]?.payload as { fullLabel?: string } | undefined)?.fullLabel ?? label)
+                  }
                 />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine x={0} stroke="var(--border-strong)" />
                 <Bar dataKey="lowDelta" name={`-${tornadoSwingPct}% Driver`}>
                   {tornadoChartData.map((_, i) => (
@@ -666,10 +688,10 @@ export function RiskSimulationWorkbench({
                 aria-label="Row Driver"
                 value={rowDriver}
                 onChange={(e) => setRowDriver(e.target.value as TornadoDriverKey)}
-                className="editorial-input w-full h-7 text-xs truncate"
+                className="editorial-input w-full h-8 text-xs truncate"
               >
                 {DRIVER_OPTIONS.map((d) => (
-                  <option key={d.key} value={d.key}>{d.label}</option>
+                  <option key={d.key} value={d.key}>{d.shortLabel}</option>
                 ))}
               </select>
             </label>
@@ -679,10 +701,10 @@ export function RiskSimulationWorkbench({
                 aria-label="Column Driver"
                 value={colDriver}
                 onChange={(e) => setColDriver(e.target.value as TornadoDriverKey)}
-                className="editorial-input w-full h-7 text-xs truncate"
+                className="editorial-input w-full h-8 text-xs truncate"
               >
                 {DRIVER_OPTIONS.map((d) => (
-                  <option key={d.key} value={d.key}>{d.label}</option>
+                  <option key={d.key} value={d.key}>{d.shortLabel}</option>
                 ))}
               </select>
             </label>
@@ -692,7 +714,7 @@ export function RiskSimulationWorkbench({
                 aria-label="Matrix Target Metric"
                 value={matrixMetric}
                 onChange={(e) => setMatrixMetric(e.target.value as SensitivityTargetMetric)}
-                className="editorial-input w-full h-7 text-xs truncate"
+                className="editorial-input w-full h-8 text-xs truncate"
               >
                 {METRIC_OPTIONS.map((m) => (
                   <option key={m.key} value={m.key}>{m.label}</option>
