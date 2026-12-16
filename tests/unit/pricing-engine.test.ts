@@ -12,6 +12,10 @@ describe('Pricing Engine & Van Westendorp PSM', () => {
     const res = analyzeTierPricing(model.pricing.tiers, 1.0);
     // 99*0.5 + 199*0.4 + 499*0.1 = 49.5 + 79.6 + 49.9 = 179.0
     expect(res.blendedArpa).toBeCloseTo(179, 2);
+    // 10*0.5 + 18*0.4 + 40*0.1 = 5 + 7.2 + 4 = 16.2
+    expect(res.blendedCogsPerCustomer).toBeCloseTo(16.2, 2);
+    // fallback 0.85 * monthlyPrice => 179 * 0.85 = 152.15
+    expect(res.blendedAnnualMonthlyEquivArpa).toBeCloseTo(152.15, 2);
     expect(res.tierMixTotalPct).toBe(100);
     expect(res.isMixValid).toBe(true);
 

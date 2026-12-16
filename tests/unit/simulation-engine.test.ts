@@ -25,6 +25,17 @@ describe('Simulation Engine (Monte Carlo, Tornado, Matrix, Goal-Seek)', () => {
 
     const binTotal = mc1.arrHistogram.reduce((acc, b) => acc + b.count, 0);
     expect(binTotal).toBe(200);
+
+    // Bug #9: monthlyFan populates all 36 months with strict P10 <= P50 <= P90
+    expect(mc1.monthlyFan).toHaveLength(36);
+    for (let i = 0; i < mc1.monthlyFan.length; i += 1) {
+      const pt = mc1.monthlyFan[i]!;
+      expect(pt.month).toBe(i + 1);
+      expect(pt.arrP10).toBeLessThanOrEqual(pt.arrP50);
+      expect(pt.arrP50).toBeLessThanOrEqual(pt.arrP90);
+      expect(pt.cashP10).toBeLessThanOrEqual(pt.cashP50);
+      expect(pt.cashP50).toBeLessThanOrEqual(pt.cashP90);
+    }
   });
 
   it('runTornadoSensitivity evaluates 7 drivers sorted descending by absSwing', () => {

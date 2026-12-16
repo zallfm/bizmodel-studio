@@ -54,4 +54,53 @@ describe('Projection Engine & Scenario Comparison', () => {
     expect(comp.bull.metrics.endingArr).toBeGreaterThan(comp.base.metrics.endingArr);
     expect(comp.base.metrics.endingArr).toBeGreaterThan(comp.bear.metrics.endingArr);
   });
+
+  it('smooths netBurnMonthly and runwayMonths across trailing 12M OCF despite annual-renewal spikes (Bug #1)', () => {
+    const model = createHealthySaasModel();
+    model.fundraising = [];
+    model.financials.annualBillingSharePct = 100;
+    model.financials.fixedMonthlyOpex = 120000;
+    model.financials.monthlyNewCustomers = 3;
+    model.financials.monthlyCustomerGrowthRatePct = 0;
+
+    const proj = evaluateModel(model);
+    const lastRow = proj.monthlyRows[proj.monthlyRows.length - 1]!;
+    // Even if Month 36 had an annual renewal spike (higher OCF), trailing 12M burn is positive and finite
+    expect(proj.trailingMonthlyBurn).toBeGreaterThan(0);
+    expect(proj.metrics.netBurnMonthly).toBe(proj.trailingMonthlyBurn);
+    expect(proj.runwayMonths).not.toBeNull();
+    expect(Number.isFinite(proj.runwayMonths!)).toBe(true);
+    // Verify trailingMonthlyBurn is exact 12-month trailing average when negative
+    const last12OcfAvg =
+      proj.monthlyRows.slice(-12).reduce((s, r) => s + r.operatingCashFlow, 0) / 12;
+    if (last12OcfAvg < 0) {
+      expect(proj.trailingMonthlyBurn).toBeCloseTo(-last12OcfAvg, 1);
+    }
+    expect(lastRow.month).toBe(36);
+  });
+
+  it('flows tier cogsPerUserMonthly and annualMonthlyEquivalent into GM% and Ending Cash (Bug #2)', () => {
+    const lowCogsModel = createHealthySaasModel();
+    lowCogsModel.pricing.tiers.forEach((t) => {
+      t.cogsPerUserMonthly = 0;
+    });
+    const highCogsModel = createHealthySaasModel();
+    highCogsModel.pricing.tiers.forEach((t) => {
+      t.cogsPerUserMonthly = 50;
+    });
+
+    const lowProj = evaluateModel(lowCogsModel);
+    const highProj = evaluateModel(highCogsModel);
+
+    expect(highProj.metrics.grossMarginPct).toBeLessThan(lowProj.metrics.grossMarginPct);
+    expect(highProj.endingCash).toBeLessThan(lowProj.endingCash);
+
+    const annualEqModel = createHealthySaasModel();
+    annualEqModel.financials.annualBillingSharePct = 50;
+    annualEqModel.pricing.tiers.forEach((t) => {
+      t.annualMonthlyEquivalent = Math.round(t.monthlyPrice * 0.7);
+    });
+    const annualEqProj = evaluateModel(annualEqModel);
+    expect(annualEqProj.metrics.blendedArpa).toBeLessThan(lowProj.metrics.blendedArpa);
+  });
 });

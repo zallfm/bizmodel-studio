@@ -6,16 +6,20 @@
 import {
   type ActualsVarianceReport,
   type BusinessModel,
+  type CapTableWaterfallResult,
   type EvaluateModelOptions,
   type LintModelOptions,
   type ModelLintReport,
   ModelNotFoundError,
+  ModelValidationError,
   type ProjectionResult,
   type ScenarioComparison,
   analyzePricing,
+  applyDriverOverrides,
   calculateActualsVariance,
   compareScenarios,
   evaluateBusinessCase,
+  evaluateCapTable,
   evaluateLeanAccounting,
   evaluateModel,
   exportBoardMemoMarkdown,
@@ -27,6 +31,7 @@ import {
   parseActualsCsv,
   runTornadoSensitivity,
 } from '../../domain/index.js';
+import type { ExcelWorkbookExporterPort } from '../ports/excel-exporter.js';
 import type { ModelRepository } from '../ports/model-repository.js';
 
 export type ExportFormat =
@@ -38,7 +43,10 @@ export type ExportFormat =
   | 'json';
 
 export class EvaluateModelUseCase {
-  constructor(private readonly modelRepo: ModelRepository) {}
+  constructor(
+    private readonly modelRepo: ModelRepository,
+    private readonly excelExporter?: ExcelWorkbookExporterPort,
+  ) {}
 
   private async resolveModel(modelOrId: string | BusinessModel): Promise<BusinessModel> {
     if (typeof modelOrId !== 'string') {
@@ -62,6 +70,37 @@ export class EvaluateModelUseCase {
   async compareScenarios(modelOrId: string | BusinessModel): Promise<ScenarioComparison> {
     const model = await this.resolveModel(modelOrId);
     return compareScenarios(model);
+  }
+
+  async evaluateCapTable(
+    modelOrId: string | BusinessModel,
+    initialOptionPoolPct = 10,
+  ): Promise<CapTableWaterfallResult> {
+    const model = await this.resolveModel(modelOrId);
+    return evaluateCapTable(model, initialOptionPoolPct);
+  }
+
+  async exportExcel(
+    modelOrId: string | BusinessModel,
+    opts?: EvaluateModelOptions,
+  ): Promise<Uint8Array> {
+    if (!this.excelExporter) {
+      throw new ModelValidationError('Excel workbook exporter adapter is not configured');
+    }
+    const model = await this.resolveModel(modelOrId);
+    const effectiveModel = applyDriverOverrides(model, opts?.overrides);
+    const projection = evaluateModel(model, opts);
+    const scenarioComparison = compareScenarios(effectiveModel);
+    const capTable = evaluateCapTable(effectiveModel);
+    const businessCase = evaluateBusinessCase(effectiveModel);
+
+    return this.excelExporter.exportWorkbook({
+      model: effectiveModel,
+      projection,
+      scenarioComparison,
+      capTable,
+      businessCase,
+    });
   }
 
   async lint(

@@ -33,10 +33,25 @@ describe('Exporters, SKILL.md Registry, and AI Prompts', () => {
     const md = exportBoardMemoMarkdown(model, proj, lint);
     expect(md).toContain('# Board Financial Memo: Healthy B2B SaaS Co');
     expect(md).toContain('Rule of 40');
+    expect(md).toContain('$');
 
     const html = exportStandaloneHtmlReport(model, proj, lint);
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('Annual Milestone Snapshot');
+    expect(html).toContain('Runway:');
+
+    // Multi-currency symbols
+    const eurModel = createHealthySaasModel();
+    eurModel.metadata.currency = 'EUR';
+    expect(exportBoardMemoMarkdown(eurModel, proj, lint)).toContain('€');
+
+    const idrModel = createHealthySaasModel();
+    idrModel.metadata.currency = 'IDR';
+    expect(exportBoardMemoMarkdown(idrModel, proj, lint)).toContain('Rp ');
+
+    const jpyModel = createHealthySaasModel();
+    jpyModel.metadata.currency = 'JPY';
+    expect(exportStandaloneHtmlReport(jpyModel, proj, lint)).toContain('¥');
 
     const csvPack = exportCsvPack(model, proj, pricing);
     expect(csvPack.pnlCsv.split('\n')).toHaveLength(37); // header + 36 rows

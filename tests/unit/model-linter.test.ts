@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lintModel } from '../../src/domain/index.js';
+import { applyDriverOverrides, lintModel } from '../../src/domain/index.js';
 import type { BusinessModel } from '../../src/domain/index.js';
 import { createHealthySaasModel } from './fixtures.js';
 
@@ -128,5 +128,31 @@ describe('18-Rule Model Linter (FM01..FM18)', () => {
     const report = lintModel(broken, { monteCarloIterations: 100 });
     expect(report.status).toBe('HIGH_RISK');
     expect(['D', 'F']).toContain(report.grade);
+  });
+
+  it('reflects live initialCash, discountRatePct, and priceMultiplier overrides via applyDriverOverrides (Bug #3)', () => {
+    const base = createHealthySaasModel();
+
+    const healthyReport = lintModel(base, { monteCarloIterations: 100 });
+    expect(healthyReport.findings.some((f) => f.ruleId === 'FM06')).toBe(false);
+
+    const lowCashModel = applyDriverOverrides(base, {
+      initialCash: 10000,
+      fixedMonthlyOpex: 60000,
+    });
+    const lowCashReport = lintModel(lowCashModel, { monteCarloIterations: 100 });
+    const lowCashFailed = new Set(lowCashReport.findings.map((f) => f.ruleId));
+    expect(lowCashFailed.has('FM06')).toBe(true);
+    expect(lowCashFailed.has('FM15')).toBe(true);
+
+    const highDiscountModel = applyDriverOverrides(base, { discountRatePct: 250 });
+    const highDiscountReport = lintModel(highDiscountModel, { monteCarloIterations: 100 });
+    const highDiscountFailed = new Set(highDiscountReport.findings.map((f) => f.ruleId));
+    expect(highDiscountFailed.has('FM09')).toBe(true);
+    expect(highDiscountFailed.has('FM10')).toBe(true);
+
+    const lowPriceModel = applyDriverOverrides(base, { priceMultiplier: 0.05 });
+    const lowPriceReport = lintModel(lowPriceModel, { monteCarloIterations: 100 });
+    expect(lowPriceReport.findings.some((f) => f.ruleId === 'FM11')).toBe(true);
   });
 });

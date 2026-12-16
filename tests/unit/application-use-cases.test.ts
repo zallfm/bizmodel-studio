@@ -9,6 +9,7 @@ import {
   RunAiAdvisoryUseCase,
   RunSimulationsUseCase,
   type AiAdvisorPort,
+  type ExcelWorkbookExporterPort,
   type ModelRepository,
   type ModelSummary,
   type ModelTemplateInfo,
@@ -165,6 +166,21 @@ describe('Application Layer Ports & Use Cases', () => {
       'month,newCustomers,churnedCustomers,endingCustomers,mrr,revenue,cogs,opex,endingCash\n1,12,0,42,7500,7500,1000,30000,1475000',
     );
     expect(variance.monthsCompared).toBe(1);
+
+    const capTable = await evalUc.evaluateCapTable('b2b-saas-plg');
+    expect(capTable.totalFounderDilutionPct).toBeCloseTo(12.0, 2);
+    await expect(evalUc.exportExcel('b2b-saas-plg')).rejects.toThrow(ModelValidationError);
+
+    const mockExcelPort: ExcelWorkbookExporterPort = {
+      async exportWorkbook(input) {
+        expect(input.capTable.snapshots.length).toBeGreaterThanOrEqual(2);
+        expect(input.projection.horizonMonths).toBe(36);
+        return new Uint8Array([80, 75, 3, 4]);
+      },
+    };
+    const evalUcWithExcel = new EvaluateModelUseCase(modelRepo, mockExcelPort);
+    const xlsxBytes = await evalUcWithExcel.exportExcel('b2b-saas-plg');
+    expect(xlsxBytes).toEqual(new Uint8Array([80, 75, 3, 4]));
   });
 
   it('ManageSkillsUseCase & RunAiAdvisoryUseCase support SKILL.md and graceful offline fallback', async () => {
