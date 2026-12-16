@@ -164,7 +164,7 @@ sequenceDiagram
     Agent->>MCP: JSON-RPC tools/list
     MCP-->>Agent: 16 tool definitions w/ JSON Schemas
 
-    Agent->>MCP: tools/call (name="lint_model", arguments={ id: "b2b-saas-plg" })
+    Agent->>MCP: tools/call (name="lint_financial_model", arguments={ id: "b2b-saas-plg" })
     MCP->>Container: resolve EvaluateModelUseCase
     Container->>UCs: lintModel(id)
     UCs->>FS: findById("b2b-saas-plg")
@@ -174,7 +174,7 @@ sequenceDiagram
     UCs-->>MCP: Structured JSON result
     MCP-->>Agent: tool result (score, grade, status, violations)
 
-    Agent->>MCP: tools/call (name="export_model", arguments={ id: "b2b-saas-plg", format: "specforge" })
+    Agent->>MCP: tools/call (name="export_board_memo", arguments={ id: "b2b-saas-plg", format: "specforge" })
     MCP->>UCs: exportModel(id, "specforge")
     UCs->>Domain: exportSpecForgeBridge(model, evalSummary)
     Domain-->>MCP: business-case.md + kpi-context.yaml

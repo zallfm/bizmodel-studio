@@ -121,7 +121,12 @@ paths:
 
   /api/v1/models/{id}:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     get:
       tags: [Models]
       summary: Get full parsed BusinessModel by ID
@@ -172,7 +177,12 @@ paths:
 
   /api/v1/models/{id}/duplicate:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Models]
       summary: Duplicate an existing model under a new ID and name
@@ -204,7 +214,12 @@ paths:
 
   /api/v1/models/{id}/yaml:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     get:
       tags: [Models]
       summary: Get raw model.yaml source text
@@ -252,7 +267,12 @@ paths:
 
   /api/v1/models/{id}/evaluate:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Evaluation]
       summary: Evaluate 36-month P&L, cohorts, board metrics, and lint score
@@ -280,7 +300,12 @@ paths:
 
   /api/v1/models/{id}/scenarios:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     get:
       tags: [Evaluation]
       summary: Compare Bear, Base, and Bull scenarios side by side
@@ -297,7 +322,12 @@ paths:
 
   /api/v1/models/{id}/lint:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     get:
       tags: [Evaluation]
       summary: Run the 18-rule deterministic financial model linter
@@ -314,7 +344,12 @@ paths:
 
   /api/v1/models/{id}/simulate/monte-carlo:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Simulations]
       summary: Run seeded Mulberry32 Monte Carlo simulation
@@ -348,7 +383,12 @@ paths:
 
   /api/v1/models/{id}/simulate/tornado:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Simulations]
       summary: Run 7-driver Tornado sensitivity analysis sorted by absolute swing
@@ -387,7 +427,12 @@ paths:
 
   /api/v1/models/{id}/simulate/matrix:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Simulations]
       summary: Run 2D sensitivity matrix across two model drivers
@@ -424,7 +469,12 @@ paths:
 
   /api/v1/models/{id}/simulate/goal-seek:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Simulations]
       summary: Solve for required driver value to achieve a target KPI via bounded bisection
@@ -467,7 +517,12 @@ paths:
 
   /api/v1/models/{id}/pricing/analyze:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Pricing]
       summary: Analyze tier pricing mix and Van Westendorp PSM willingness-to-pay
@@ -494,7 +549,12 @@ paths:
 
   /api/v1/models/{id}/pricing/survey-csv:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Pricing]
       summary: Import Van Westendorp pricing survey CSV and compute PSM curves
@@ -526,7 +586,12 @@ paths:
 
   /api/v1/models/{id}/business-case:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     get:
       tags: [Strategy & Actuals]
       summary: Evaluate capital budgeting business case across Bear, Base, and Bull
@@ -543,7 +608,12 @@ paths:
 
   /api/v1/models/{id}/lean-accounting:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     get:
       tags: [Strategy & Actuals]
       summary: Evaluate Lean Startup LOFA risks, Validation Ladder, and Pivot-or-Persevere
@@ -560,7 +630,12 @@ paths:
 
   /api/v1/models/{id}/actuals-csv:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Strategy & Actuals]
       summary: Import monthly actuals CSV and compute plan-vs-actual variance report
@@ -594,7 +669,12 @@ paths:
 
   /api/v1/models/{id}/export/{format}:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
       - name: format
         in: path
         required: true
@@ -668,7 +748,12 @@ paths:
 
   /api/v1/skills/{id}:
     parameters:
-      - $ref: "#/components/parameters/SkillId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Skill slug identifier
     put:
       tags: [Skills & AI]
       summary: Update a custom SKILL.md definition
@@ -708,7 +793,12 @@ paths:
 
   /api/v1/models/{id}/ai/advise:
     parameters:
-      - $ref: "#/components/parameters/ModelId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
     post:
       tags: [Skills & AI]
       summary: Run BYOK AI CFO advisory with SKILL.md prompt injection or offline fallback
@@ -730,22 +820,6 @@ paths:
           $ref: "#/components/responses/NotFound"
 
 components:
-  parameters:
-    ModelId:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-      description: Model slug identifier
-    SkillId:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-      description: Skill slug identifier
-
   responses:
     BadRequest:
       description: Validation or schema error

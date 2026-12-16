@@ -111,16 +111,16 @@ node dist/interfaces/cli/index.js lint models/b2b-saas-plg/model.yaml --fail-und
 | --- | --- | --- |
 | `init` | Scaffold a new `model.yaml` from a built-in vertical template | `bizmodel init my-saas --template b2b-saas-plg` |
 | `eval` | Evaluate 36-month P&L, cohorts, and SaaS Board Metrics | `bizmodel eval models/b2b-saas-plg/model.yaml --scenario bull` |
-| `scenarios` | Compare Bear, Base, and Bull scenarios side by side | `bizmodel scenarios models/b2b-saas-plg/model.yaml` |
 | `lint` | Run the 18-rule model linter (`FM01`–`FM18`) with CI fail gate | `bizmodel lint models/b2b-saas-plg/model.yaml --fail-under 70` |
-| `simulate` | Run Monte Carlo, Tornado, 2D Matrix, or Goal-Seek | `bizmodel simulate models/b2b-saas-plg/model.yaml --mode mc --iterations 1000 --seed 42` |
+| `simulate` | Run seeded Mulberry32 Monte Carlo risk simulation | `bizmodel simulate models/b2b-saas-plg/model.yaml --iterations 1000 --seed 42` |
+| `tornado` | Run 7-driver Tornado sensitivity analysis | `bizmodel tornado models/b2b-saas-plg/model.yaml --metric endingArr` |
+| `matrix` | Compute 2D sensitivity grid across two model drivers | `bizmodel matrix models/b2b-saas-plg/model.yaml` |
+| `goalseek` | Solve required driver value for a target ARR, cash, or break-even | `bizmodel goalseek models/b2b-saas-plg/model.yaml --metric endingArr --target 5000000` |
 | `pricing` | Analyze tier mix and Van Westendorp PSM (`--csv`) | `bizmodel pricing models/b2b-saas-plg/model.yaml --csv survey.csv` |
 | `case` | Evaluate capital-budgeting NPV, IRR, Payback & verdict | `bizmodel case models/b2b-saas-plg/model.yaml` |
 | `lean` | Score LOFA risks, Validation Ladder & Pivot-or-Persevere | `bizmodel lean models/b2b-saas-plg/model.yaml` |
 | `export` | Export `memo`, `html`, `csv`, `mermaid`, or `specforge` | `bizmodel export models/b2b-saas-plg/model.yaml --format specforge --out ./out` |
-| `actuals` | Ingest monthly actuals CSV and report plan-vs-actual variance | `bizmodel actuals models/b2b-saas-plg/model.yaml --csv actuals.csv` |
 | `skills` | Manage pluggable `SKILL.md` advisory prompts (`list`, `add`, `delete`) | `bizmodel skills list` |
-| `ai` | Run BYOK AI CFO advisory (`vc-red-team`, `pricing-advisor`, `board-memo`, `pivot-advisor`) | `bizmodel ai models/b2b-saas-plg/model.yaml --mode vc-red-team` |
 | `ui` | Launch Fastify REST API + Swagger + React Web Studio (`:4500`) | `bizmodel ui --port 4500` |
 | `mcp` | Start the native stdio JSON-RPC MCP server | `bizmodel mcp` |
 
@@ -145,20 +145,20 @@ Connect `bizmodel mcp` to any MCP-compatible IDE or AI agent:
 | --- | --- | --- |
 | `1` | `list_models` | List available financial models with ending ARR and lint score |
 | `2` | `get_model` | Fetch full parsed `BusinessModel` schema by ID |
-| `3` | `create_model` | Create a new workspace from template or YAML payload |
-| `4` | `evaluate_model` | Evaluate 36-month P&L, cohorts, and Board Metrics with optional driver overrides |
+| `3` | `create_model_from_template` | Create a new workspace from a built-in vertical template |
+| `4` | `evaluate_financial_model` | Evaluate 36-month P&L, cohorts, and Board Metrics with optional driver overrides |
 | `5` | `compare_scenarios` | Compare Bear, Base, and Bull projections side by side |
-| `6` | `lint_model` | Execute all 18 deterministic lint rules (`FM01`–`FM18`) |
-| `7` | `run_monte_carlo` | Run seeded Mulberry32 Monte Carlo simulation (`p10`/`p50`/`p90`, cash-out %) |
+| `6` | `lint_financial_model` | Execute all 18 deterministic lint rules (`FM01`–`FM18`) |
+| `7` | `run_monte_carlo_simulation` | Run seeded Mulberry32 Monte Carlo simulation (`p10`/`p50`/`p90`, cash-out %) |
 | `8` | `run_tornado_sensitivity` | Rank 7 drivers by absolute impact swing on target KPI |
 | `9` | `run_sensitivity_matrix` | Compute 2D sensitivity grid across two drivers |
 | `10` | `solve_goal_seek` | Solve driver value required to hit target ARR, cash, LTV:CAC, or break-even |
-| `11` | `analyze_pricing` | Compute blended ARPA, tier margins, and Van Westendorp PSM corridor |
-| `12` | `evaluate_business_case` | Compute Bear/Base/Bull NPV, IRR, Payback, PI, and `APPROVE`/`REVIEW`/`REJECT` |
+| `11` | `analyze_pricing_and_van_westendorp` | Compute blended ARPA, tier margins, and Van Westendorp PSM corridor |
+| `12` | `evaluate_business_case_npv_irr` | Compute Bear/Base/Bull NPV, IRR, Payback, PI, and `APPROVE`/`REVIEW`/`REJECT` |
 | `13` | `evaluate_lean_accounting` | Compute LOFA `riskScore`, Validation Ladder, and Pivot-or-Persevere verdict |
-| `14` | `import_actuals_csv` | Ingest actuals CSV and compute plan-vs-actual variance |
-| `15` | `export_model` | Export Board Memo, HTML, 4-file CSV pack, Mermaid graph, or SpecForge Bridge |
-| `16` | `run_ai_advisory` | Run structured AI CFO review with pluggable `SKILL.md` prompt injection |
+| `14` | `export_board_memo` | Export Board Memo Markdown, HTML, CSV pack, Mermaid graph, or SpecForge Bridge |
+| `15` | `list_skills` | List built-in and custom `SKILL.md` advisory personas |
+| `16` | `create_skill` | Create a custom `SKILL.md` persona for AI CFO prompt injection |
 
 ---
 
