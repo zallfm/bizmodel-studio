@@ -1,0 +1,1414 @@
+openapi: 3.1.0
+info:
+  title: bizmodel-studio API
+  version: 1.0.0
+  description: >
+    Git-native Financial Modeling, Pricing & Business Case Workbench REST API.
+    Provides deterministic 36-month SaaS cohort projections, Van Westendorp pricing analysis,
+    seeded Monte Carlo risk simulations, capital budgeting, Lean Startup innovation accounting,
+    18-rule model linting, actuals variance, SpecForge bridge exports, pluggable SKILL.md management,
+    and 5-provider BYOK AI CFO advisory.
+  contact:
+    name: zallfm
+    email: 16577717+zallfm@users.noreply.github.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:4500
+    description: Local or Docker Compose runtime
+
+tags:
+  - name: System
+    description: Health and built-in vertical templates
+  - name: Models
+    description: Financial model YAML CRUD and duplication
+  - name: Evaluation
+    description: Deterministic P&L, scenarios, and 18-rule model linter
+  - name: Simulations
+    description: Seeded Monte Carlo, Tornado, 2D Sensitivity Matrix, and Goal-Seek
+  - name: Pricing
+    description: Multi-tier pricing and Van Westendorp PSM survey analysis
+  - name: Strategy & Actuals
+    description: Capital budgeting business case, Lean Startup accounting, actuals variance, and exports
+  - name: Skills & AI
+    description: Pluggable SKILL.md registry and BYOK AI CFO advisory
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Service health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version, service]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  version:
+                    type: string
+                    example: 1.0.0
+                  service:
+                    type: string
+                    example: bizmodel-studio
+
+  /api/v1/templates:
+    get:
+      tags: [System]
+      summary: List built-in vertical model templates
+      operationId: listTemplates
+      responses:
+        "200":
+          description: Available starter financial model templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ModelTemplateSummary"
+
+  /api/v1/models:
+    get:
+      tags: [Models]
+      summary: List all financial models in workspace
+      operationId: listModels
+      responses:
+        "200":
+          description: Array of model summaries with quick lint scores
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [models]
+                properties:
+                  models:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ModelSummary"
+    post:
+      tags: [Models]
+      summary: Create a new financial model from template or raw payload
+      operationId: createModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateModelRequest"
+      responses:
+        "201":
+          description: Created model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessModelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/models/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    get:
+      tags: [Models]
+      summary: Get full parsed BusinessModel by ID
+      operationId: getModel
+      responses:
+        "200":
+          description: Parsed BusinessModel document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessModelEnvelope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Models]
+      summary: Update an existing BusinessModel
+      operationId: updateModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessModel"
+      responses:
+        "200":
+          description: Updated model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessModelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Models]
+      summary: Delete a financial model workspace
+      operationId: deleteModel
+      responses:
+        "200":
+          description: Model deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/duplicate:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Models]
+      summary: Duplicate an existing model under a new ID and name
+      operationId: duplicateModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newId]
+              properties:
+                newId:
+                  type: string
+                  pattern: "^[a-z0-9-]+$"
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Duplicated model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessModelEnvelope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/models/{id}/yaml:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    get:
+      tags: [Models]
+      summary: Get raw model.yaml source text
+      operationId: getModelYaml
+      responses:
+        "200":
+          description: Raw YAML content
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, yaml]
+                properties:
+                  id:
+                    type: string
+                  yaml:
+                    type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Models]
+      summary: Validate and overwrite raw model.yaml
+      operationId: updateModelYaml
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [yaml]
+              properties:
+                yaml:
+                  type: string
+      responses:
+        "200":
+          description: Validated and saved model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessModelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/evaluate:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Evaluation]
+      summary: Evaluate 36-month P&L, cohorts, board metrics, and lint score
+      operationId: evaluateModel
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenario:
+                  $ref: "#/components/schemas/ScenarioName"
+                overrides:
+                  $ref: "#/components/schemas/DriverOverrides"
+      responses:
+        "200":
+          description: Deterministic projection and lint evaluation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/scenarios:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    get:
+      tags: [Evaluation]
+      summary: Compare Bear, Base, and Bull scenarios side by side
+      operationId: compareScenarios
+      responses:
+        "200":
+          description: Bear, Base, and Bull comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioComparison"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/lint:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    get:
+      tags: [Evaluation]
+      summary: Run the 18-rule deterministic financial model linter
+      operationId: lintModel
+      responses:
+        "200":
+          description: Lint report with 0-100 score, grade, and rule diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelLintReport"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/simulate/monte-carlo:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Simulations]
+      summary: Run seeded Mulberry32 Monte Carlo simulation
+      operationId: simulateMonteCarlo
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                iterations:
+                  type: integer
+                  minimum: 50
+                  maximum: 10000
+                  default: 1000
+                seed:
+                  type: integer
+                  default: 42
+                scenario:
+                  $ref: "#/components/schemas/ScenarioName"
+      responses:
+        "200":
+          description: Monte Carlo percentile distributions and cash-out probability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonteCarloResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/simulate/tornado:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Simulations]
+      summary: Run 7-driver Tornado sensitivity analysis sorted by absolute swing
+      operationId: simulateTornado
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                swingPct:
+                  type: number
+                  default: 20
+                targetMetric:
+                  $ref: "#/components/schemas/SensitivityTargetMetric"
+                scenario:
+                  $ref: "#/components/schemas/ScenarioName"
+      responses:
+        "200":
+          description: Tornado sensitivity items sorted descending by absSwing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [targetMetric, items]
+                properties:
+                  targetMetric:
+                    $ref: "#/components/schemas/SensitivityTargetMetric"
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TornadoItem"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/simulate/matrix:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Simulations]
+      summary: Run 2D sensitivity matrix across two model drivers
+      operationId: simulateMatrix
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rowDriver:
+                  $ref: "#/components/schemas/TornadoDriverKey"
+                colDriver:
+                  $ref: "#/components/schemas/TornadoDriverKey"
+                targetMetric:
+                  $ref: "#/components/schemas/SensitivityTargetMetric"
+                steps:
+                  type: integer
+                  minimum: 3
+                  maximum: 9
+                  default: 5
+                scenario:
+                  $ref: "#/components/schemas/ScenarioName"
+      responses:
+        "200":
+          description: 2D grid of target metric values
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SensitivityMatrixResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/simulate/goal-seek:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Simulations]
+      summary: Solve for required driver value to achieve a target KPI via bounded bisection
+      operationId: simulateGoalSeek
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetMetric, targetValue, driver]
+              properties:
+                targetMetric:
+                  $ref: "#/components/schemas/SensitivityTargetMetric"
+                targetValue:
+                  type: number
+                driver:
+                  $ref: "#/components/schemas/TornadoDriverKey"
+                minBound:
+                  type: number
+                maxBound:
+                  type: number
+                scenario:
+                  $ref: "#/components/schemas/ScenarioName"
+      responses:
+        "200":
+          description: Converged Goal-Seek result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoalSeekResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Target unreachable within solver bounds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/models/{id}/pricing/analyze:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Pricing]
+      summary: Analyze tier pricing mix and Van Westendorp PSM willingness-to-pay
+      operationId: analyzePricing
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priceMultiplier:
+                  type: number
+                  default: 1.0
+      responses:
+        "200":
+          description: Tier pricing and Van Westendorp analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PricingAnalysisResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/pricing/survey-csv:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Pricing]
+      summary: Import Van Westendorp pricing survey CSV and compute PSM curves
+      operationId: importPricingSurveyCsv
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv:
+                  type: string
+                persist:
+                  type: boolean
+                  default: true
+      responses:
+        "200":
+          description: Parsed survey points and updated Van Westendorp PSM result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PricingAnalysisResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/business-case:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    get:
+      tags: [Strategy & Actuals]
+      summary: Evaluate capital budgeting business case across Bear, Base, and Bull
+      operationId: evaluateBusinessCase
+      responses:
+        "200":
+          description: NPV, IRR, Payback, Profitability Index, and APPROVE/REVIEW/REJECT decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessCaseResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/lean-accounting:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    get:
+      tags: [Strategy & Actuals]
+      summary: Evaluate Lean Startup LOFA risks, Validation Ladder, and Pivot-or-Persevere
+      operationId: evaluateLeanAccounting
+      responses:
+        "200":
+          description: Innovation Accounting report and Pivot-or-Persevere recommendation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeanAccountingResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/actuals-csv:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Strategy & Actuals]
+      summary: Import monthly actuals CSV and compute plan-vs-actual variance report
+      operationId: importActualsCsv
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv:
+                  type: string
+                persist:
+                  type: boolean
+                  default: true
+                scenario:
+                  $ref: "#/components/schemas/ScenarioName"
+      responses:
+        "200":
+          description: Actuals variance report across overlapping plan months
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActualsVarianceReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/export/{format}:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+      - name: format
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [memo, html, csv, specforge, mermaid]
+        description: Export artifact format
+    get:
+      tags: [Strategy & Actuals]
+      summary: Export Board Memo, Standalone HTML, 4-File CSV Pack, SpecForge Bridge, or Mermaid Graph
+      operationId: exportModel
+      responses:
+        "200":
+          description: Exported artifact payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [format, files]
+                properties:
+                  format:
+                    type: string
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/skills:
+    get:
+      tags: [Skills & AI]
+      summary: List built-in and custom SKILL.md definitions
+      operationId: listSkills
+      responses:
+        "200":
+          description: Skill definitions array
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skills]
+                properties:
+                  skills:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SkillDefinition"
+    post:
+      tags: [Skills & AI]
+      summary: Create a custom SKILL.md definition
+      operationId: createSkill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillDraft"
+      responses:
+        "201":
+          description: Created skill
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillDefinition"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/skills/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SkillId"
+    put:
+      tags: [Skills & AI]
+      summary: Update a custom SKILL.md definition
+      operationId: updateSkill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillDraft"
+      responses:
+        "200":
+          description: Updated skill
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillDefinition"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Skills & AI]
+      summary: Delete a custom SKILL.md definition
+      operationId: deleteSkill
+      responses:
+        "200":
+          description: Skill deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/ai/advise:
+    parameters:
+      - $ref: "#/components/parameters/ModelId"
+    post:
+      tags: [Skills & AI]
+      summary: Run BYOK AI CFO advisory with SKILL.md prompt injection or offline fallback
+      operationId: runAiAdvisory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiAdvisoryRequest"
+      responses:
+        "200":
+          description: Structured AI advisory response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiAdvisoryResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  parameters:
+    ModelId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Model slug identifier
+    SkillId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Skill slug identifier
+
+  responses:
+    BadRequest:
+      description: Validation or schema error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: Resource slug already exists
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    ScenarioName:
+      type: string
+      enum: [bear, base, bull]
+      default: base
+
+    TornadoDriverKey:
+      type: string
+      enum:
+        - monthlyNewCustomers
+        - monthlyCustomerGrowthRatePct
+        - monthlyLogoChurnRatePct
+        - monthlyExpansionRatePct
+        - priceMultiplier
+        - cac
+        - cogsPctOfRevenue
+
+    SensitivityTargetMetric:
+      type: string
+      enum: [endingArr, endingCash, ltvToCac, breakEvenMonth]
+      default: endingArr
+
+    DriverOverrides:
+      type: object
+      properties:
+        monthlyNewCustomers:
+          type: number
+        monthlyCustomerGrowthRatePct:
+          type: number
+        monthlyLogoChurnRatePct:
+          type: number
+        monthlyExpansionRatePct:
+          type: number
+        monthlyContractionRatePct:
+          type: number
+        priceMultiplier:
+          type: number
+        cac:
+          type: number
+        cogsPctOfRevenue:
+          type: number
+        fixedMonthlyOpex:
+          type: number
+        annualBillingSharePct:
+          type: number
+
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+
+    DeleteResult:
+      type: object
+      required: [deleted, id]
+      properties:
+        deleted:
+          type: boolean
+        id:
+          type: string
+
+    ModelTemplateSummary:
+      type: object
+      required: [id, name, industry, description]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        industry:
+          type: string
+        description:
+          type: string
+
+    ModelSummary:
+      type: object
+      required: [id, name, industry, currency, endingArr, lintScore, lintGrade]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        industry:
+          type: string
+        currency:
+          type: string
+        endingArr:
+          type: number
+        lintScore:
+          type: integer
+        lintGrade:
+          type: string
+
+    CreateModelRequest:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z0-9-]+$"
+        name:
+          type: string
+        templateId:
+          type: string
+        model:
+          $ref: "#/components/schemas/BusinessModel"
+
+    BusinessModel:
+      type: object
+      required: [schemaVersion, metadata, financials, pricing, headcount, fundraising, scenarios, uncertainties, businessCase, leanAccounting]
+      properties:
+        schemaVersion:
+          type: string
+          enum: ["1.0"]
+        metadata:
+          type: object
+          additionalProperties: true
+        financials:
+          type: object
+          additionalProperties: true
+        pricing:
+          type: object
+          additionalProperties: true
+        headcount:
+          type: object
+          additionalProperties: true
+        fundraising:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        scenarios:
+          type: object
+          additionalProperties: true
+        uncertainties:
+          type: object
+          additionalProperties: true
+        businessCase:
+          type: object
+          additionalProperties: true
+        leanAccounting:
+          type: object
+          additionalProperties: true
+        actuals:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    BusinessModelEnvelope:
+      type: object
+      required: [id, model]
+      properties:
+        id:
+          type: string
+        model:
+          $ref: "#/components/schemas/BusinessModel"
+
+    SaasBoardMetrics:
+      type: object
+      required:
+        - endingArr
+        - endingMrr
+        - endingCustomers
+        - blendedArpa
+        - grossMarginPct
+        - ltv
+        - cac
+        - ltvToCac
+        - cacPaybackMonths
+        - nrrPct
+        - grrPct
+        - ruleOf40
+        - burnMultiple
+        - magicNumber
+        - totalEquityDilutionPct
+        - netBurnMonthly
+      properties:
+        endingArr:
+          type: number
+        endingMrr:
+          type: number
+        endingCustomers:
+          type: number
+        blendedArpa:
+          type: number
+        grossMarginPct:
+          type: number
+        ltv:
+          type: number
+        cac:
+          type: number
+        ltvToCac:
+          type: number
+        cacPaybackMonths:
+          type: number
+        nrrPct:
+          type: number
+        grrPct:
+          type: number
+        ruleOf40:
+          type: number
+        burnMultiple:
+          type: number
+        magicNumber:
+          type: number
+        totalEquityDilutionPct:
+          type: number
+        netBurnMonthly:
+          type: number
+
+    ProjectionResult:
+      type: object
+      required: [modelId, scenario, horizonMonths, monthlyRows, cohortRows, retentionMatrix, metrics, runwayMonths]
+      properties:
+        modelId:
+          type: string
+        scenario:
+          $ref: "#/components/schemas/ScenarioName"
+        horizonMonths:
+          type: integer
+        monthlyRows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        cohortRows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        retentionMatrix:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        metrics:
+          $ref: "#/components/schemas/SaasBoardMetrics"
+        cashOutMonth:
+          type: [integer, "null"]
+        runwayMonths:
+          type: [integer, "null"]
+        breakEvenMonth:
+          type: [integer, "null"]
+        totalRevenue:
+          type: number
+        totalCashCollected:
+          type: number
+        totalFundraising:
+          type: number
+        peakHeadcount:
+          type: integer
+        endingCash:
+          type: number
+        endingDeferredRevenue:
+          type: number
+
+    ModelLintReport:
+      type: object
+      required: [modelId, score, grade, status, passedCount, failedCount, findings, rules, summary]
+      properties:
+        modelId:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        grade:
+          type: string
+          enum: [A, B, C, D, F]
+        status:
+          type: string
+          enum: [INVESTOR_READY, NEEDS_REVISION, HIGH_RISK]
+        passedCount:
+          type: integer
+        failedCount:
+          type: integer
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        rules:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        summary:
+          type: string
+
+    EvaluationResponse:
+      type: object
+      required: [projection, lint]
+      properties:
+        projection:
+          $ref: "#/components/schemas/ProjectionResult"
+        lint:
+          $ref: "#/components/schemas/ModelLintReport"
+
+    ScenarioComparison:
+      type: object
+      required: [bear, base, bull]
+      properties:
+        bear:
+          $ref: "#/components/schemas/ProjectionResult"
+        base:
+          $ref: "#/components/schemas/ProjectionResult"
+        bull:
+          $ref: "#/components/schemas/ProjectionResult"
+
+    MonteCarloResult:
+      type: object
+      required: [iterations, seed, scenario, endingArr, endingCash, ltvToCac, runwayMonths, cashOutProbabilityPct, breakEvenProbabilityPct]
+      properties:
+        iterations:
+          type: integer
+        seed:
+          type: integer
+        scenario:
+          $ref: "#/components/schemas/ScenarioName"
+        endingArr:
+          type: object
+          additionalProperties:
+            type: number
+        endingCash:
+          type: object
+          additionalProperties:
+            type: number
+        ltvToCac:
+          type: object
+          additionalProperties:
+            type: number
+        runwayMonths:
+          type: object
+          additionalProperties:
+            type: number
+        cashOutProbabilityPct:
+          type: number
+        breakEvenProbabilityPct:
+          type: number
+        arrHistogram:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        cashHistogram:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    TornadoItem:
+      type: object
+      required: [driver, label, baseDriverValue, lowDriverValue, highDriverValue, baseOutput, lowOutput, highOutput, absSwing]
+      properties:
+        driver:
+          $ref: "#/components/schemas/TornadoDriverKey"
+        label:
+          type: string
+        baseDriverValue:
+          type: number
+        lowDriverValue:
+          type: number
+        highDriverValue:
+          type: number
+        baseOutput:
+          type: number
+        lowOutput:
+          type: number
+        highOutput:
+          type: number
+        absSwing:
+          type: number
+
+    SensitivityMatrixResult:
+      type: object
+      required: [rowDriver, colDriver, targetMetric, rowValues, colValues, matrix]
+      properties:
+        rowDriver:
+          $ref: "#/components/schemas/TornadoDriverKey"
+        colDriver:
+          $ref: "#/components/schemas/TornadoDriverKey"
+        targetMetric:
+          $ref: "#/components/schemas/SensitivityTargetMetric"
+        rowValues:
+          type: array
+          items:
+            type: number
+        colValues:
+          type: array
+          items:
+            type: number
+        matrix:
+          type: array
+          items:
+            type: array
+            items:
+              type: [number, "null"]
+
+    GoalSeekResult:
+      type: object
+      required: [driver, targetMetric, targetValue, solvedDriverValue, achievedValue, errorPct, iterations, converged]
+      properties:
+        driver:
+          $ref: "#/components/schemas/TornadoDriverKey"
+        targetMetric:
+          $ref: "#/components/schemas/SensitivityTargetMetric"
+        targetValue:
+          type: number
+        solvedDriverValue:
+          type: number
+        achievedValue:
+          type: number
+        errorPct:
+          type: number
+        iterations:
+          type: integer
+        converged:
+          type: boolean
+
+    PricingAnalysisResult:
+      type: object
+      required: [priceMultiplier, blendedArpa, tierMixTotalPct, isMixValid, tierBreakdown, pricePositionStatus]
+      properties:
+        priceMultiplier:
+          type: number
+        blendedArpa:
+          type: number
+        tierMixTotalPct:
+          type: number
+        isMixValid:
+          type: boolean
+        tierBreakdown:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        vanWestendorp:
+          type: [object, "null"]
+          additionalProperties: true
+        pricePositionStatus:
+          type: string
+          enum: [underpriced, optimal, overpriced, no-survey]
+        recommendedMonthlyPrice:
+          type: [number, "null"]
+
+    BusinessCaseResult:
+      type: object
+      required: [name, horizonYears, discountRatePct, initialInvestment, bear, base, bull, decision, rationale]
+      properties:
+        name:
+          type: string
+        horizonYears:
+          type: integer
+        discountRatePct:
+          type: number
+        initialInvestment:
+          type: number
+        bear:
+          type: object
+          additionalProperties: true
+        base:
+          type: object
+          additionalProperties: true
+        bull:
+          type: object
+          additionalProperties: true
+        decision:
+          type: string
+          enum: [APPROVE, REVIEW, REJECT]
+        rationale:
+          type: array
+          items:
+            type: string
+
+    LeanAccountingResult:
+      type: object
+      required: [northStarMetricName, northStarTarget, engineOfGrowth, scoredAssumptions, topRisks, validationLadder, experimentSummary, pivotRecommendation]
+      properties:
+        northStarMetricName:
+          type: string
+        northStarTarget:
+          type: number
+        engineOfGrowth:
+          type: string
+          enum: [sticky, viral, paid]
+        scoredAssumptions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        topRisks:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        validationLadder:
+          type: object
+          additionalProperties: true
+        experimentSummary:
+          type: object
+          additionalProperties: true
+        pivotRecommendation:
+          type: object
+          additionalProperties: true
+
+    ActualsVarianceReport:
+      type: object
+      required: [modelId, monthsCompared, totalPlannedRevenue, totalActualRevenue, totalRevenueVariance, totalRevenueVariancePct, latestMrrVariancePct, latestCashVariance, rows]
+      properties:
+        modelId:
+          type: string
+        monthsCompared:
+          type: integer
+        totalPlannedRevenue:
+          type: number
+        totalActualRevenue:
+          type: number
+        totalRevenueVariance:
+          type: number
+        totalRevenueVariancePct:
+          type: number
+        latestMrrVariancePct:
+          type: number
+        latestCashVariance:
+          type: number
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    SkillDefinition:
+      type: object
+      required: [id, name, description, role, version, author, tags, enabled, priority, instructions]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        role:
+          type: string
+        version:
+          type: string
+        author:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        priority:
+          type: integer
+        instructions:
+          type: string
+
+    SkillDraft:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        priority:
+          type: integer
+        instructions:
+          type: string
+        rawMarkdown:
+          type: string
+
+    AiAdvisoryRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [vc-red-team, pricing-advisor, board-memo, pivot-advisor]
+        question:
+          type: string
+        scenario:
+          $ref: "#/components/schemas/ScenarioName"
+        skillIds:
+          type: array
+          items:
+            type: string
+        offlineOnly:
+          type: boolean
+        provider:
+          type: string
+          enum: [openai, anthropic, gemini, ollama, openai-compatible]
+        apiKey:
+          type: string
+        model:
+          type: string
+        baseUrl:
+          type: string
+
+    AiAdvisoryResponse:
+      type: object
+      required: [modelId, mode, provider, model, offlineFallback, skillsApplied, content, keyHighlights, generatedAt]
+      properties:
+        modelId:
+          type: string
+        mode:
+          type: string
+        provider:
+          type: string
+        model:
+          type: string
+        offlineFallback:
+          type: boolean
+        skillsApplied:
+          type: array
+          items:
+            type: string
+        content:
+          type: string
+        keyHighlights:
+          type: array
+          items:
+            type: string
+        generatedAt:
+          type: string
