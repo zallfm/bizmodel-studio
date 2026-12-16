@@ -1,0 +1,711 @@
+/**
+ * Risk & Sensitivity Workbench: Seeded Monte Carlo, Tornado Sensitivity, 2D 5x5 Matrix, & Goal-Seek Solver.
+ * @author zallfm <16577717+zallfm@users.noreply.github.com>
+ */
+
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Play, Target } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import type {
+  BusinessModel,
+  GoalSeekResult,
+  GoalSeekTargetMetric,
+  MonteCarloResult,
+  ScenarioName,
+  SensitivityMatrixResult,
+  SensitivityTargetMetric,
+  TornadoDriverKey,
+  TornadoItem,
+} from '../../../domain/types.js';
+import { api } from '../../api.js';
+import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
+
+export interface RiskSimulationWorkbenchProps {
+  model: BusinessModel;
+  scenario: ScenarioName;
+  onApplyGoalSeekDriver: (driver: TornadoDriverKey, value: number) => void;
+}
+
+const DRIVER_OPTIONS: { key: TornadoDriverKey; label: string }[] = [
+  { key: 'monthlyNewCustomers', label: 'New Customers / Mo' },
+  { key: 'monthlyCustomerGrowthRatePct', label: 'Acquisition Growth (%)' },
+  { key: 'monthlyLogoChurnRatePct', label: 'Monthly Logo Churn (%)' },
+  { key: 'monthlyExpansionRatePct', label: 'Monthly Expansion (%)' },
+  { key: 'priceMultiplier', label: 'Price Multiplier (x)' },
+  { key: 'cac', label: 'Customer Acquisition Cost' },
+  { key: 'cogsPctOfRevenue', label: 'COGS (% of Revenue)' },
+];
+
+const METRIC_OPTIONS: { key: SensitivityTargetMetric; label: string }[] = [
+  { key: 'endingArr', label: 'Ending ARR' },
+  { key: 'endingCash', label: 'Ending Cash' },
+  { key: 'ltvToCac', label: 'LTV : CAC' },
+  { key: 'breakEvenMonth', label: 'Break-Even Month' },
+];
+
+function formatMetricCell(value: number | null, metric: SensitivityTargetMetric, cur: string): string {
+  if (value === null || !Number.isFinite(value)) return 'N/A';
+  if (metric === 'endingArr' || metric === 'endingCash') {
+    return formatCompactMoney(value, cur);
+  }
+  if (metric === 'ltvToCac') {
+    return `${value.toFixed(2)}x`;
+  }
+  return `M${Math.round(value)}`;
+}
+
+function formatDriverValue(value: number, driver: TornadoDriverKey, cur: string): string {
+  if (driver === 'priceMultiplier') return `${value.toFixed(2)}x`;
+  if (driver === 'cac') return formatMoney(value, cur);
+  if (driver === 'monthlyNewCustomers') return value.toFixed(1);
+  return `${value.toFixed(2)}%`;
+}
+
+export function RiskSimulationWorkbench({
+  model,
+  scenario,
+  onApplyGoalSeekDriver,
+}: RiskSimulationWorkbenchProps) {
+  const cur = model.metadata.currency;
+
+  // Monte Carlo state
+  const [mcRuns, setMcRuns] = useState(1000);
+  const [mcSeed, setMcSeed] = useState(42);
+  const [mcResult, setMcResult] = useState<MonteCarloResult | null>(null);
+  const [mcLoading, setMcLoading] = useState(false);
+
+  // Tornado state
+  const [tornadoMetric, setTornadoMetric] = useState<SensitivityTargetMetric>('endingArr');
+  const [tornadoSwingPct, setTornadoSwingPct] = useState(20);
+  const [tornadoItems, setTornadoItems] = useState<TornadoItem[]>([]);
+  const [tornadoLoading, setTornadoLoading] = useState(false);
+
+  // 2D Matrix state
+  const [rowDriver, setRowDriver] = useState<TornadoDriverKey>('monthlyLogoChurnRatePct');
+  const [colDriver, setColDriver] = useState<TornadoDriverKey>('priceMultiplier');
+  const [matrixMetric, setMatrixMetric] = useState<SensitivityTargetMetric>('endingArr');
+  const [matrixResult, setMatrixResult] = useState<SensitivityMatrixResult | null>(null);
+  const [matrixLoading, setMatrixLoading] = useState(false);
+
+  // Goal-Seek state
+  const [gsDriver, setGsDriver] = useState<TornadoDriverKey>('priceMultiplier');
+  const [gsMetric, setGsMetric] = useState<GoalSeekTargetMetric>('endingArr');
+  const [gsTargetValue, setGsTargetValue] = useState<number>(Math.round(model.financials.monthlyNewCustomers * 15000) || 1500000);
+  const [gsResult, setGsResult] = useState<GoalSeekResult | null>(null);
+  const [gsError, setGsError] = useState<string | null>(null);
+  const [gsLoading, setGsLoading] = useState(false);
+  const [gsApplied, setGsApplied] = useState(false);
+
+  const runMc = async () => {
+    setMcLoading(true);
+    try {
+      const res = await api.simulateMonteCarlo(model.metadata.id, {
+        iterations: mcRuns,
+        seed: mcSeed,
+        scenario,
+      });
+      setMcResult(res);
+    } finally {
+      setMcLoading(false);
+    }
+  };
+
+  const runTornado = async () => {
+    setTornadoLoading(true);
+    try {
+      const res = await api.simulateTornado(model.metadata.id, {
+        swingPct: tornadoSwingPct,
+        targetMetric: tornadoMetric,
+        scenario,
+      });
+      setTornadoItems(res.items);
+    } finally {
+      setTornadoLoading(false);
+    }
+  };
+
+  const runMatrix = async () => {
+    setMatrixLoading(true);
+    try {
+      const res = await api.simulateMatrix(model.metadata.id, {
+        rowDriver,
+        colDriver,
+        targetMetric: matrixMetric,
+        steps: 5,
+        scenario,
+      });
+      setMatrixResult(res);
+    } finally {
+      setMatrixLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    setMcLoading(true);
+    setTornadoLoading(true);
+    setMatrixLoading(true);
+    Promise.all([
+      api.simulateMonteCarlo(model.metadata.id, { iterations: mcRuns, seed: mcSeed, scenario }),
+      api.simulateTornado(model.metadata.id, { swingPct: tornadoSwingPct, targetMetric: tornadoMetric, scenario }),
+      api.simulateMatrix(model.metadata.id, { rowDriver, colDriver, targetMetric: matrixMetric, steps: 5, scenario }),
+    ])
+      .then(([mc, tor, mat]) => {
+        if (cancelled) return;
+        setMcResult(mc);
+        setTornadoItems(tor.items);
+        setMatrixResult(mat);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setMcLoading(false);
+          setTornadoLoading(false);
+          setMatrixLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Initial auto-run on model/scenario change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model.metadata.id, model.metadata.updatedAt, scenario]);
+
+  const handleGoalSeek = async () => {
+    setGsLoading(true);
+    setGsError(null);
+    setGsApplied(false);
+    try {
+      const res = await api.simulateGoalSeek(model.metadata.id, {
+        driver: gsDriver,
+        targetMetric: gsMetric,
+        targetValue: gsTargetValue,
+        scenario,
+      });
+      setGsResult(res);
+    } catch (err) {
+      setGsResult(null);
+      setGsError(err instanceof Error ? err.message : 'Goal-Seek could not converge within bounds');
+    } finally {
+      setGsLoading(false);
+    }
+  };
+
+  // Percentile Fan Data across key metrics / horizon quantiles
+  const percentileFanData = useMemo(() => {
+    if (!mcResult) return [];
+    const arr = mcResult.endingArr;
+    const cash = mcResult.endingCash;
+    return [
+      { quantile: 'P10', arr: arr.p10 ?? 0, cash: cash.p10 ?? 0, bandLow: arr.min ?? 0, bandHigh: arr.p25 ?? 0 },
+      { quantile: 'P25', arr: arr.p25 ?? 0, cash: cash.p25 ?? 0, bandLow: arr.p10 ?? 0, bandHigh: arr.p50 ?? 0 },
+      { quantile: 'P50', arr: arr.p50 ?? 0, cash: cash.p50 ?? 0, bandLow: arr.p25 ?? 0, bandHigh: arr.p75 ?? 0 },
+      { quantile: 'P75', arr: arr.p75 ?? 0, cash: cash.p75 ?? 0, bandLow: arr.p50 ?? 0, bandHigh: arr.p90 ?? 0 },
+      { quantile: 'P90', arr: arr.p90 ?? 0, cash: cash.p90 ?? 0, bandLow: arr.p75 ?? 0, bandHigh: arr.max ?? 0 },
+    ];
+  }, [mcResult]);
+
+  const tornadoChartData = useMemo(
+    () =>
+      tornadoItems.map((item) => ({
+        label: item.label,
+        lowDelta: Number((item.lowOutput - item.baseOutput).toFixed(2)),
+        highDelta: Number((item.highOutput - item.baseOutput).toFixed(2)),
+        lowOutput: item.lowOutput,
+        highOutput: item.highOutput,
+        baseOutput: item.baseOutput,
+      })),
+    [tornadoItems],
+  );
+
+  const matrixBounds = useMemo(() => {
+    if (!matrixResult) return { min: 0, max: 1 };
+    let min = Infinity;
+    let max = -Infinity;
+    for (const row of matrixResult.matrix) {
+      for (const cell of row) {
+        if (cell !== null && Number.isFinite(cell)) {
+          if (cell < min) min = cell;
+          if (cell > max) max = cell;
+        }
+      }
+    }
+    return { min: Number.isFinite(min) ? min : 0, max: Number.isFinite(max) ? max : 1 };
+  }, [matrixResult]);
+
+  const matrixCellStyle = (val: number | null) => {
+    if (val === null) return { backgroundColor: 'var(--bg-subtle)', color: 'var(--text-faint)' };
+    const span = Math.max(1e-6, matrixBounds.max - matrixBounds.min);
+    let ratio = (val - matrixBounds.min) / span;
+    if (matrixMetric === 'breakEvenMonth') {
+      ratio = 1 - ratio;
+    }
+    if (ratio >= 0.66) return { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' };
+    if (ratio >= 0.33) return { backgroundColor: 'var(--amber-soft)', color: 'var(--amber)' };
+    return { backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)' };
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 1. Monte Carlo Simulation */}
+      <section className="editorial-card p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif-editorial text-xl leading-tight">
+              Seeded Mulberry32 Monte Carlo Simulation
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Stochastic sampling across configured Triangular / Normal / LogNormal driver distributions
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+              Runs
+              <input
+                type="number"
+                step="1"
+                min={50}
+                max={10000}
+                value={mcRuns}
+                onChange={(e) => setMcRuns(Math.min(10000, Math.max(50, Math.round(Number(e.target.value) || 50))))}
+                className="editorial-input font-mono-num w-20 h-7 text-right text-xs"
+              />
+            </label>
+            <label className="text-xs flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+              Seed
+              <input
+                type="number"
+                step="1"
+                value={mcSeed}
+                onChange={(e) => setMcSeed(Math.round(Number(e.target.value) || 1))}
+                className="editorial-input font-mono-num w-16 h-7 text-right text-xs"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={runMc}
+              disabled={mcLoading}
+              className="editorial-btn editorial-btn-primary h-7 text-xs"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{mcLoading ? 'Running...' : 'Run Simulation'}</span>
+            </button>
+          </div>
+        </div>
+
+        {mcResult && (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-3 rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-subtle)' }}>
+                <div className="text-[11px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  Cash-Out Probability
+                </div>
+                <div
+                  className="font-mono-num text-2xl font-semibold mt-1"
+                  style={{ color: mcResult.cashOutProbabilityPct > 25 ? 'var(--crimson)' : 'var(--accent)' }}
+                >
+                  {formatPct(mcResult.cashOutProbabilityPct, 1)}
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                  {mcResult.iterations} seeded runs (seed {mcResult.seed})
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-subtle)' }}>
+                <div className="text-[11px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  Break-Even Probability
+                </div>
+                <div
+                  className="font-mono-num text-2xl font-semibold mt-1"
+                  style={{ color: mcResult.breakEvenProbabilityPct >= 50 ? 'var(--accent)' : 'var(--amber)' }}
+                >
+                  {formatPct(mcResult.breakEvenProbabilityPct, 1)}
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
+                  Achieves EBITDA &ge; 0 in horizon
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-subtle)' }}>
+                <div className="text-[11px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  P50 Ending ARR
+                </div>
+                <div className="font-mono-num text-2xl font-semibold mt-1">
+                  {formatCompactMoney(mcResult.endingArr.p50 ?? 0, cur)}
+                </div>
+                <div className="text-[11px] font-mono-num" style={{ color: 'var(--text-muted)' }}>
+                  P10 {formatCompactMoney(mcResult.endingArr.p10 ?? 0, cur)} – P90 {formatCompactMoney(mcResult.endingArr.p90 ?? 0, cur)}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-subtle)' }}>
+                <div className="text-[11px] uppercase font-semibold" style={{ color: 'var(--text-muted)' }}>
+                  P50 Ending Cash
+                </div>
+                <div className="font-mono-num text-2xl font-semibold mt-1">
+                  {formatCompactMoney(mcResult.endingCash.p50 ?? 0, cur)}
+                </div>
+                <div className="text-[11px] font-mono-num" style={{ color: 'var(--text-muted)' }}>
+                  P10 {formatCompactMoney(mcResult.endingCash.p10 ?? 0, cur)} – P90 {formatCompactMoney(mcResult.endingCash.p90 ?? 0, cur)}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* P10/P25/P50/P75/P90 Fan Chart */}
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
+                  P10–P90 Quantile Fan (Ending ARR &amp; Cash)
+                </h3>
+                <div className="h-[240px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={percentileFanData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                      <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="quantile" tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }} />
+                      <YAxis
+                        tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
+                        tickFormatter={(v: number) => formatCompactMoney(v, cur)}
+                        width={68}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-strong)',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          fontFamily: 'JetBrains Mono, monospace',
+                        }}
+                        formatter={(v: number, name: string) => [formatMoney(v, cur), name]}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Area type="monotone" dataKey="arr" name="Ending ARR" stroke="#0F5132" fill="#0F5132" fillOpacity={0.22} strokeWidth={2} />
+                      <Area type="monotone" dataKey="cash" name="Ending Cash" stroke="#B45309" fill="#B45309" fillOpacity={0.14} strokeWidth={2} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* ARR Frequency Histogram */}
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
+                  Ending ARR Frequency Distribution
+                </h3>
+                <div className="h-[240px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={(mcResult.arrHistogram ?? []).map((b) => ({
+                        bucket: `${formatCompactMoney(b.start, cur)}`,
+                        frequencyPct: b.frequencyPct,
+                        count: b.count,
+                      }))}
+                      margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                    >
+                      <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="bucket" tick={{ fill: 'var(--chart-axis)', fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }} />
+                      <YAxis tickFormatter={(v: number) => `${v}%`} tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }} width={42} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-strong)',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          fontFamily: 'JetBrains Mono, monospace',
+                        }}
+                        formatter={(v: number) => [`${v.toFixed(1)}%`, 'Probability']}
+                      />
+                      <Bar dataKey="frequencyPct" name="Frequency %" fill="#0F5132" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 2. Tornado Sensitivity & 2D 5x5 Sensitivity Matrix */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Tornado */}
+        <div className="editorial-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif-editorial text-xl leading-tight">
+                7-Driver Tornado Sensitivity
+              </h2>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Downside vs. upside swing sorted by absolute impact
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={tornadoMetric}
+                onChange={(e) => setTornadoMetric(e.target.value as SensitivityTargetMetric)}
+                className="editorial-input h-7 text-xs"
+              >
+                {METRIC_OPTIONS.map((m) => (
+                  <option key={m.key} value={m.key}>{m.label}</option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="any"
+                min={1}
+                max={80}
+                value={tornadoSwingPct}
+                onChange={(e) => setTornadoSwingPct(Math.max(1, Number(e.target.value) || 20))}
+                className="editorial-input font-mono-num w-14 h-7 text-right text-xs"
+                title="Swing %"
+              />
+              <button type="button" onClick={runTornado} disabled={tornadoLoading} className="editorial-btn h-7 text-xs">
+                {tornadoLoading ? '...' : 'Update'}
+              </button>
+            </div>
+          </div>
+
+          <div className="h-[290px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={tornadoChartData} layout="vertical" margin={{ top: 4, right: 16, left: 10, bottom: 4 }}>
+                <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" horizontal={false} />
+                <XAxis
+                  type="number"
+                  tick={{ fill: 'var(--chart-axis)', fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }}
+                  tickFormatter={(v: number) =>
+                    tornadoMetric === 'endingArr' || tornadoMetric === 'endingCash'
+                      ? formatCompactMoney(v, cur)
+                      : v.toFixed(1)
+                  }
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={150}
+                  tick={{ fill: 'var(--chart-axis)', fontSize: 11 }}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-strong)',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontFamily: 'JetBrains Mono, monospace',
+                  }}
+                />
+                <ReferenceLine x={0} stroke="var(--border-strong)" />
+                <Bar dataKey="lowDelta" name={`-${tornadoSwingPct}% Driver`}>
+                  {tornadoChartData.map((_, i) => (
+                    <Cell key={`low-${i}`} fill="#B91C1C" />
+                  ))}
+                </Bar>
+                <Bar dataKey="highDelta" name={`+${tornadoSwingPct}% Driver`}>
+                  {tornadoChartData.map((_, i) => (
+                    <Cell key={`high-${i}`} fill="#0F5132" />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* 2D Sensitivity Matrix 5x5 */}
+        <div className="editorial-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif-editorial text-xl leading-tight">
+                2D Sensitivity Matrix (5&times;5)
+              </h2>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                Cross-driver outcome heatmap
+              </p>
+            </div>
+            <button type="button" onClick={runMatrix} disabled={matrixLoading} className="editorial-btn h-7 text-xs">
+              {matrixLoading ? 'Computing...' : 'Run 5x5 Grid'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <select
+              aria-label="Row Driver"
+              value={rowDriver}
+              onChange={(e) => setRowDriver(e.target.value as TornadoDriverKey)}
+              className="editorial-input h-7 text-xs"
+            >
+              {DRIVER_OPTIONS.map((d) => (
+                <option key={d.key} value={d.key}>Row: {d.label}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Column Driver"
+              value={colDriver}
+              onChange={(e) => setColDriver(e.target.value as TornadoDriverKey)}
+              className="editorial-input h-7 text-xs"
+            >
+              {DRIVER_OPTIONS.map((d) => (
+                <option key={d.key} value={d.key}>Col: {d.label}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Matrix Target Metric"
+              value={matrixMetric}
+              onChange={(e) => setMatrixMetric(e.target.value as SensitivityTargetMetric)}
+              className="editorial-input h-7 text-xs"
+            >
+              {METRIC_OPTIONS.map((m) => (
+                <option key={m.key} value={m.key}>{m.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {matrixResult && (
+            <div className="overflow-x-auto">
+              <table className="editorial-table">
+                <thead>
+                  <tr>
+                    <th className="text-xs">Row \ Col</th>
+                    {matrixResult.colValues.map((cv, idx) => (
+                      <th key={idx} className="text-right font-mono-num">
+                        {formatDriverValue(cv, matrixResult.colDriver, cur)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrixResult.rowValues.map((rv, rIdx) => (
+                    <tr key={rIdx}>
+                      <td className="font-mono-num font-semibold whitespace-nowrap">
+                        {formatDriverValue(rv, matrixResult.rowDriver, cur)}
+                      </td>
+                      {(matrixResult.matrix[rIdx] ?? []).map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          className="text-right font-mono-num font-medium"
+                          style={matrixCellStyle(cell)}
+                        >
+                          {formatMetricCell(cell, matrixResult.targetMetric, cur)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Goal-Seek Interactive Solver */}
+      <section className="editorial-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-serif-editorial text-xl leading-tight">
+              Goal-Seek Interactive Solver (Bounded Bisection)
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Solve for the exact driver level needed to hit a target financial KPI and apply it to your live model
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <label className="text-xs space-y-1">
+            <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Driver to Solve</span>
+            <select
+              value={gsDriver}
+              onChange={(e) => setGsDriver(e.target.value as TornadoDriverKey)}
+              className="editorial-input w-full h-8 text-xs"
+            >
+              {DRIVER_OPTIONS.map((d) => (
+                <option key={d.key} value={d.key}>{d.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="text-xs space-y-1">
+            <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Target KPI</span>
+            <select
+              value={gsMetric}
+              onChange={(e) => setGsMetric(e.target.value as GoalSeekTargetMetric)}
+              className="editorial-input w-full h-8 text-xs"
+            >
+              {METRIC_OPTIONS.map((m) => (
+                <option key={m.key} value={m.key}>{m.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="text-xs space-y-1">
+            <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Target Value</span>
+            <input
+              type="number"
+              step="any"
+              value={gsTargetValue}
+              onChange={(e) => setGsTargetValue(Number(e.target.value) || 0)}
+              className="editorial-input font-mono-num w-full h-8 text-right text-xs"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={handleGoalSeek}
+            disabled={gsLoading}
+            className="editorial-btn editorial-btn-primary h-8 text-xs"
+          >
+            <Target className="w-3.5 h-3.5" />
+            <span>{gsLoading ? 'Solving...' : 'Solve Goal-Seek'}</span>
+          </button>
+        </div>
+
+        {gsError && (
+          <div
+            className="text-xs px-3 py-2 rounded border"
+            style={{ backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)', borderColor: 'var(--crimson)' }}
+          >
+            {gsError}
+          </div>
+        )}
+
+        {gsResult && (
+          <div
+            className="p-3 rounded-lg border flex flex-wrap items-center justify-between gap-3"
+            style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--accent-soft)' }}
+          >
+            <div className="space-y-0.5 text-xs">
+              <div className="font-semibold" style={{ color: 'var(--accent)' }}>
+                {gsResult.converged ? 'Converged Solution Found' : 'Best Approximation (Bounds Reached)'} in {gsResult.iterations} iterations
+              </div>
+              <div className="font-mono-num">
+                Required <strong>{DRIVER_OPTIONS.find((d) => d.key === gsResult.driver)?.label}</strong>:{' '}
+                <strong className="text-sm">{formatDriverValue(gsResult.solvedDriverValue, gsResult.driver, cur)}</strong>{' '}
+                (achieves {formatMetricCell(gsResult.achievedValue, gsResult.targetMetric, cur)}, error {gsResult.errorPct.toFixed(2)}%)
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onApplyGoalSeekDriver(gsResult.driver, gsResult.solvedDriverValue);
+                setGsApplied(true);
+              }}
+              className="editorial-btn editorial-btn-primary h-8 text-xs"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{gsApplied ? 'Applied to Live Drivers' : 'Apply to Model'}</span>
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
