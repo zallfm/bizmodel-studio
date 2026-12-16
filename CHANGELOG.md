@@ -5,6 +5,16 @@ All notable changes to **bizmodel-studio** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-16
+
+### Fixed
+
+- **Zero-Overlap SVG & Responsive Layout Polish (`src/web/`)**:
+  - Hid native `<input type="number">` spin buttons and fixed `<select>` line-height/clipping globally in `theme.css` (`1.22`, `10.1`, `340`, and `Linked LOFA` selects now display cleanly with zero truncation or vertical bleed).
+  - Converted Overview Board KPI grid to a spacious `3×2` layout (`lg:grid-cols-3`), equalized chart header heights across viewports, separated `Seed Round` and `$0 Cliff` labels from axis ticks, and prevented `Monthly ARR Bridge` bars from touching the right Y-axis.
+  - Compacted P&L table columns to eliminate `1280×800` horizontal overflow (`0px` overflow across all 6 P&L/Cohort tables), padded Van Westendorp PSM curves (`0` SVG text collisions/clipping), prevented Monte Carlo Fan tooltip clipping on upper points, used concise single-line Tornado Y-axis labels, and converted `Lean Accounting` Experiment Log & LOFA Pivot Trigger rows into clean multi-row cards.
+  - Widened `NewModelModal` (`max-w-3xl`) so industry pills and template descriptions render cleanly without 3-line wrapping.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added
