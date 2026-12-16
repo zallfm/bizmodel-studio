@@ -74,6 +74,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@layer components {
 .editorial-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border);
@@ -160,6 +161,7 @@ body {
 
 .editorial-table tbody tr:hover {
   background-color: var(--bg-subtle);
+}
 }
 
 input[type="range"].editorial-slider {

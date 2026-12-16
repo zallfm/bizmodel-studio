@@ -315,20 +315,20 @@ export function PnlCohortsWorkbench({
         </div>
 
         <div className="overflow-x-auto max-h-[420px]">
-          <table className="editorial-table">
+          <table className="editorial-table text-xs [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-[10px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:text-xs [&_td]:whitespace-nowrap">
             <thead className="sticky top-0 z-10">
               <tr>
                 <th>Period</th>
-                <th className="text-right">Customers</th>
+                <th className="text-right">Cust</th>
                 <th className="text-right">End MRR</th>
                 <th className="text-right">End ARR</th>
                 <th className="text-right">Revenue</th>
                 <th className="text-right">Cash Coll.</th>
-                <th className="text-right">Def Rev Δ</th>
+                <th className="text-right">Def Δ</th>
                 <th className="text-right">End Def Rev</th>
                 <th className="text-right">COGS</th>
                 <th className="text-right">GM %</th>
-                <th className="text-right">Total OpEx</th>
+                <th className="text-right">OpEx</th>
                 <th className="text-right">FTE</th>
                 <th className="text-right">EBITDA</th>
                 <th className="text-right">Op CF</th>

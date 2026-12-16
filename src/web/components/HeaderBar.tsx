@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
 } from 'lucide-react';
 import type { ScenarioName } from '../../domain/types.js';
 import type { ModelSummaryDto } from '../api.js';
@@ -21,6 +22,8 @@ export interface HeaderBarProps {
   models: readonly ModelSummaryDto[];
   selectedModelId: string;
   onSelectModel: (id: string) => void;
+  canDeleteModel: boolean;
+  onDeleteModel: () => void;
   scenario: ScenarioName;
   onChangeScenario: (scenario: ScenarioName) => void;
   driverRailOpen: boolean;
@@ -44,6 +47,8 @@ export function HeaderBar({
   models,
   selectedModelId,
   onSelectModel,
+  canDeleteModel,
+  onDeleteModel,
   scenario,
   onChangeScenario,
   driverRailOpen,
@@ -86,22 +91,36 @@ export function HeaderBar({
           style={{ backgroundColor: 'var(--border-strong)' }}
         />
 
-        <select
-          aria-label="Active Financial Model"
-          value={selectedModelId}
-          onChange={(e) => onSelectModel(e.target.value)}
-          className="editorial-input h-7 py-0 px-2 text-xs font-medium max-w-[205px] truncate"
-        >
-          {models.length === 0 ? (
-            <option value="">No models</option>
-          ) : (
-            models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} {m.lintGrade ? `[${m.lintGrade}]` : ''}
-              </option>
-            ))
+        <div className="flex items-center gap-1 shrink-0">
+          <select
+            aria-label="Active Financial Model"
+            value={selectedModelId}
+            onChange={(e) => onSelectModel(e.target.value)}
+            className="editorial-input h-7 py-0 px-2 text-xs font-medium max-w-[180px] truncate"
+          >
+            {models.length === 0 ? (
+              <option value="">No models</option>
+            ) : (
+              models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} {m.lintGrade ? `[${m.lintGrade}]` : ''}
+                </option>
+              ))
+            )}
+          </select>
+          {canDeleteModel && (
+            <button
+              type="button"
+              onClick={onDeleteModel}
+              className="editorial-btn h-7 w-7 p-0 shrink-0"
+              style={{ color: 'var(--crimson)' }}
+              title="Delete Selected Model"
+              aria-label="Delete Selected Model"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           )}
-        </select>
+        </div>
 
         {/* Global Scenario Pill (Bear | Base | Bull) */}
         <div

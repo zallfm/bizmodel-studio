@@ -225,8 +225,14 @@ export function SkillsStudioModal({
               <Plus className="w-3.5 h-3.5" />
               <span>Create Skill</span>
             </button>
-            <button type="button" onClick={onClose} className="editorial-btn h-7 w-7 p-0" aria-label="Close">
-              <X className="w-4 h-4" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center justify-center h-8 w-8 rounded-md border text-[var(--text-primary)] hover:opacity-80 cursor-pointer shrink-0"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" strokeWidth={2.2} />
             </button>
           </div>
         </div>

@@ -170,8 +170,15 @@ export function App() {
     setModels(list);
     if (preferId) {
       setSelectedModelId(preferId);
-    } else if (list[0]) {
-      setSelectedModelId((prev) => prev || list[0]!.id);
+    } else {
+      const preferredDefault = list.find((m) => m.id === 'b2b-saas-plg') ?? list[0];
+      if (preferredDefault) {
+        setSelectedModelId((prev) =>
+          prev && list.some((m) => m.id === prev) ? prev : preferredDefault.id,
+        );
+      } else {
+        setSelectedModelId('');
+      }
     }
     return list;
   }, []);
@@ -185,8 +192,9 @@ export function App() {
         if (cancelled) return;
         setModels(modelList);
         setSkills(skillList);
-        if (modelList[0]) {
-          setSelectedModelId(modelList[0].id);
+        const preferred = modelList.find((m) => m.id === 'b2b-saas-plg') ?? modelList[0];
+        if (preferred) {
+          setSelectedModelId(preferred.id);
         } else {
           setLoading(false);
         }
@@ -372,6 +380,24 @@ export function App() {
     setDriverRailOpen(true);
   };
 
+  const handleDeleteCurrentModel = async () => {
+    if (!model || models.length <= 1) return;
+    const confirmed = window.confirm(
+      `Delete model "${model.metadata.name}" (${model.metadata.id})? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+    setError(null);
+    try {
+      await api.deleteModel(model.metadata.id);
+      const remaining = await api.listModels();
+      setModels(remaining);
+      const next = remaining.find((m) => m.id === 'b2b-saas-plg') ?? remaining[0];
+      setSelectedModelId(next ? next.id : '');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete model');
+    }
+  };
+
   const activeSkillCount = skills.filter((s) => s.enabled).length;
 
   return (
@@ -380,6 +406,8 @@ export function App() {
         models={models}
         selectedModelId={selectedModelId}
         onSelectModel={setSelectedModelId}
+        canDeleteModel={models.length > 1 && Boolean(model)}
+        onDeleteModel={handleDeleteCurrentModel}
         scenario={scenario}
         onChangeScenario={handleChangeScenario}
         driverRailOpen={driverRailOpen}

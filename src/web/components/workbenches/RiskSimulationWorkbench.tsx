@@ -535,37 +535,46 @@ export function RiskSimulationWorkbench({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <select
-              aria-label="Row Driver"
-              value={rowDriver}
-              onChange={(e) => setRowDriver(e.target.value as TornadoDriverKey)}
-              className="editorial-input h-7 text-xs"
-            >
-              {DRIVER_OPTIONS.map((d) => (
-                <option key={d.key} value={d.key}>Row: {d.label}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Column Driver"
-              value={colDriver}
-              onChange={(e) => setColDriver(e.target.value as TornadoDriverKey)}
-              className="editorial-input h-7 text-xs"
-            >
-              {DRIVER_OPTIONS.map((d) => (
-                <option key={d.key} value={d.key}>Col: {d.label}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Matrix Target Metric"
-              value={matrixMetric}
-              onChange={(e) => setMatrixMetric(e.target.value as SensitivityTargetMetric)}
-              className="editorial-input h-7 text-xs"
-            >
-              {METRIC_OPTIONS.map((m) => (
-                <option key={m.key} value={m.key}>{m.label}</option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label className="text-[11px] space-y-1 min-w-0">
+              <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Row Driver</span>
+              <select
+                aria-label="Row Driver"
+                value={rowDriver}
+                onChange={(e) => setRowDriver(e.target.value as TornadoDriverKey)}
+                className="editorial-input w-full h-7 text-xs truncate"
+              >
+                {DRIVER_OPTIONS.map((d) => (
+                  <option key={d.key} value={d.key}>{d.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[11px] space-y-1 min-w-0">
+              <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Col Driver</span>
+              <select
+                aria-label="Column Driver"
+                value={colDriver}
+                onChange={(e) => setColDriver(e.target.value as TornadoDriverKey)}
+                className="editorial-input w-full h-7 text-xs truncate"
+              >
+                {DRIVER_OPTIONS.map((d) => (
+                  <option key={d.key} value={d.key}>{d.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[11px] space-y-1 min-w-0">
+              <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Target Metric</span>
+              <select
+                aria-label="Matrix Target Metric"
+                value={matrixMetric}
+                onChange={(e) => setMatrixMetric(e.target.value as SensitivityTargetMetric)}
+                className="editorial-input w-full h-7 text-xs truncate"
+              >
+                {METRIC_OPTIONS.map((m) => (
+                  <option key={m.key} value={m.key}>{m.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
 
           {matrixResult && (

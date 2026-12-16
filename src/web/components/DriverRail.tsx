@@ -77,10 +77,10 @@ function DriverField({
                 onChange(inputStep === '1' ? Math.round(parsed) : parsed);
               }
             }}
-            className="editorial-input font-mono-num text-right w-20 h-6 px-1.5 text-xs"
+            className="editorial-input font-mono-num text-right w-28 min-w-[108px] h-6 px-1.5 text-xs"
           />
           <span
-            className="text-[11px] font-mono-num w-8"
+            className="text-[10px] font-mono-num w-7 truncate"
             style={{ color: 'var(--text-muted)' }}
           >
             {unit}

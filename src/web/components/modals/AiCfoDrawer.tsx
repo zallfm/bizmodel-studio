@@ -4,7 +4,7 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, KeyRound, Play, Sparkles, Trash2, X } from 'lucide-react';
 import type {
   AiAdvisoryMode,
@@ -61,6 +61,103 @@ function loadByokConfig(): StoredByokConfig {
     model: PROVIDER_DEFAULTS.ollama.model,
     baseUrl: 'http://localhost:11434',
   };
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="font-mono-num text-[11px] px-1 py-0.5 rounded"
+          style={{ backgroundColor: 'var(--bg-surface)' }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function renderFormattedMarkdown(content: string): ReactNode[] {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
+  let listItems: string[] = [];
+
+  const flushList = (keyPrefix: string) => {
+    if (listItems.length === 0) return;
+    blocks.push(
+      <ul key={keyPrefix} className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+        {listItems.map((item, idx) => (
+          <li key={idx}>{renderInlineMarkdown(item)}</li>
+        ))}
+      </ul>,
+    );
+    listItems = [];
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList(`list-empty-${idx}`);
+      return;
+    }
+
+    if (line.startsWith('### ')) {
+      flushList(`list-h3-${idx}`);
+      blocks.push(
+        <h4 key={`h3-${idx}`} className="text-xs font-semibold uppercase tracking-wider pt-2" style={{ color: 'var(--accent)' }}>
+          {renderInlineMarkdown(line.slice(4))}
+        </h4>,
+      );
+      return;
+    }
+
+    if (line.startsWith('## ')) {
+      flushList(`list-h2-${idx}`);
+      blocks.push(
+        <h3 key={`h2-${idx}`} className="font-serif-editorial text-lg leading-snug pt-2 border-b pb-0.5" style={{ borderColor: 'var(--border)' }}>
+          {renderInlineMarkdown(line.slice(3))}
+        </h3>,
+      );
+      return;
+    }
+
+    if (line.startsWith('# ')) {
+      flushList(`list-h1-${idx}`);
+      blocks.push(
+        <h2 key={`h1-${idx}`} className="font-serif-editorial text-xl leading-tight">
+          {renderInlineMarkdown(line.slice(2))}
+        </h2>,
+      );
+      return;
+    }
+
+    const bulletMatch = line.match(/^[-*]\s+(.*)$/) ?? line.match(/^\d+\.\s+(.*)$/);
+    if (bulletMatch?.[1] !== undefined) {
+      listItems.push(bulletMatch[1]);
+      return;
+    }
+
+    flushList(`list-p-${idx}`);
+    blocks.push(
+      <p key={`p-${idx}`} className="text-xs leading-relaxed">
+        {renderInlineMarkdown(line)}
+      </p>,
+    );
+  });
+
+  flushList('list-end');
+  return blocks;
 }
 
 export interface AiCfoDrawerProps {
@@ -195,8 +292,14 @@ export function AiCfoDrawer({
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="editorial-btn h-7 w-7 p-0" aria-label="Close">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center justify-center h-8 w-8 rounded-md border text-[var(--text-primary)] hover:opacity-80 cursor-pointer shrink-0"
+            style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" strokeWidth={2.2} />
           </button>
         </div>
 
@@ -427,9 +530,9 @@ export function AiCfoDrawer({
                 </div>
               )}
 
-              <pre className="text-xs whitespace-pre-wrap font-sans leading-relaxed">
-                {response.content}
-              </pre>
+              <div className="space-y-2 pt-1">
+                {renderFormattedMarkdown(response.content)}
+              </div>
             </div>
           )}
         </div>

@@ -237,9 +237,15 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">
             {lint.score}/100
           </div>
-          <div className="text-[11px] mt-1.5 flex items-center justify-between" style={{ color: 'var(--text-muted)' }}>
-            <span className="truncate">{lint.status.replace('_', ' ')}</span>
-            <span className="font-mono-num shrink-0">
+          <div className="text-[11px] mt-1.5 flex items-center justify-between gap-2" style={{ color: 'var(--text-muted)' }}>
+            <span className="truncate font-medium">
+              {lint.status === 'INVESTOR_READY'
+                ? 'Investor Ready'
+                : lint.status === 'NEEDS_REVISION'
+                  ? 'Needs Revision'
+                  : 'High Risk'}
+            </span>
+            <span className="font-mono-num shrink-0 whitespace-nowrap">
               {lint.passedCount}/{lint.rules.length} ok
             </span>
           </div>
@@ -366,7 +372,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   formatter={(value: number, name: string) => [formatMoney(value, cur), name]}
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <ReferenceLine y={0} stroke="#B91C1C" strokeDasharray="4 4" label={{ value: '$0 Cliff', fill: '#B91C1C', fontSize: 10, position: 'insideTopRight' }} />
+                <ReferenceLine y={0} stroke="#B91C1C" strokeDasharray="4 4" label={{ value: '$0 Cliff', fill: '#B91C1C', fontSize: 10, position: 'insideTopLeft' }} />
                 {model.fundraising.map((round) => (
                   <ReferenceLine
                     key={round.id}
