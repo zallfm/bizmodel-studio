@@ -33,6 +33,7 @@ import type {
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
 import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
+import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 export interface RiskSimulationWorkbenchProps {
   model: BusinessModel;
@@ -67,6 +68,21 @@ const METRIC_OPTIONS: { key: SensitivityTargetMetric; label: string }[] = [
   { key: 'ltvToCac', label: 'LTV : CAC' },
   { key: 'breakEvenMonth', label: 'Break-Even Month' },
 ];
+
+const METRIC_SELECT_OPTIONS: SelectOption<SensitivityTargetMetric>[] = METRIC_OPTIONS.map((m) => ({
+  value: m.key,
+  label: m.label,
+}));
+
+const SHORT_DRIVER_SELECT_OPTIONS: SelectOption<TornadoDriverKey>[] = DRIVER_OPTIONS.map((d) => ({
+  value: d.key,
+  label: d.shortLabel,
+}));
+
+const FULL_DRIVER_SELECT_OPTIONS: SelectOption<TornadoDriverKey>[] = DRIVER_OPTIONS.map((d) => ({
+  value: d.key,
+  label: d.label,
+}));
 
 function formatMetricCell(value: number | null, metric: SensitivityTargetMetric, cur: string): string {
   if (value === null || !Number.isFinite(value)) return 'N/A';
@@ -591,15 +607,14 @@ export function RiskSimulationWorkbench({
               </p>
             </div>
             <div className="flex items-center gap-1.5">
-              <select
+              <EditorialSelect
+                ariaLabel="Tornado Target Metric"
                 value={tornadoMetric}
-                onChange={(e) => setTornadoMetric(e.target.value as SensitivityTargetMetric)}
-                className="editorial-input h-7 text-xs"
-              >
-                {METRIC_OPTIONS.map((m) => (
-                  <option key={m.key} value={m.key}>{m.label}</option>
-                ))}
-              </select>
+                options={METRIC_SELECT_OPTIONS}
+                onChange={setTornadoMetric}
+                size="sm"
+                className="w-36"
+              />
               <input
                 type="number"
                 step="any"
@@ -682,45 +697,39 @@ export function RiskSimulationWorkbench({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <label className="text-[11px] space-y-1 min-w-0">
+            <div className="text-[11px] space-y-1 min-w-0">
               <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Row Driver</span>
-              <select
-                aria-label="Row Driver"
+              <EditorialSelect
+                ariaLabel="Row Driver"
                 value={rowDriver}
-                onChange={(e) => setRowDriver(e.target.value as TornadoDriverKey)}
-                className="editorial-input w-full h-8 text-xs truncate"
-              >
-                {DRIVER_OPTIONS.map((d) => (
-                  <option key={d.key} value={d.key}>{d.shortLabel}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-[11px] space-y-1 min-w-0">
+                options={SHORT_DRIVER_SELECT_OPTIONS}
+                onChange={setRowDriver}
+                size="md"
+                className="w-full"
+              />
+            </div>
+            <div className="text-[11px] space-y-1 min-w-0">
               <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Col Driver</span>
-              <select
-                aria-label="Column Driver"
+              <EditorialSelect
+                ariaLabel="Column Driver"
                 value={colDriver}
-                onChange={(e) => setColDriver(e.target.value as TornadoDriverKey)}
-                className="editorial-input w-full h-8 text-xs truncate"
-              >
-                {DRIVER_OPTIONS.map((d) => (
-                  <option key={d.key} value={d.key}>{d.shortLabel}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-[11px] space-y-1 min-w-0">
+                options={SHORT_DRIVER_SELECT_OPTIONS}
+                onChange={setColDriver}
+                size="md"
+                className="w-full"
+              />
+            </div>
+            <div className="text-[11px] space-y-1 min-w-0">
               <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Target Metric</span>
-              <select
-                aria-label="Matrix Target Metric"
+              <EditorialSelect
+                ariaLabel="Matrix Target Metric"
                 value={matrixMetric}
-                onChange={(e) => setMatrixMetric(e.target.value as SensitivityTargetMetric)}
-                className="editorial-input w-full h-8 text-xs truncate"
-              >
-                {METRIC_OPTIONS.map((m) => (
-                  <option key={m.key} value={m.key}>{m.label}</option>
-                ))}
-              </select>
-            </label>
+                options={METRIC_SELECT_OPTIONS}
+                onChange={setMatrixMetric}
+                size="md"
+                className="w-full"
+              />
+            </div>
           </div>
 
           {matrixResult && (
@@ -774,31 +783,29 @@ export function RiskSimulationWorkbench({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-          <label className="text-xs space-y-1">
+          <div className="text-xs space-y-1">
             <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Driver to Solve</span>
-            <select
+            <EditorialSelect
+              ariaLabel="Driver to Solve"
               value={gsDriver}
-              onChange={(e) => setGsDriver(e.target.value as TornadoDriverKey)}
-              className="editorial-input w-full h-8 text-xs"
-            >
-              {DRIVER_OPTIONS.map((d) => (
-                <option key={d.key} value={d.key}>{d.label}</option>
-              ))}
-            </select>
-          </label>
+              options={FULL_DRIVER_SELECT_OPTIONS}
+              onChange={setGsDriver}
+              size="md"
+              className="w-full"
+            />
+          </div>
 
-          <label className="text-xs space-y-1">
+          <div className="text-xs space-y-1">
             <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Target KPI</span>
-            <select
+            <EditorialSelect
+              ariaLabel="Target KPI"
               value={gsMetric}
-              onChange={(e) => setGsMetric(e.target.value as GoalSeekTargetMetric)}
-              className="editorial-input w-full h-8 text-xs"
-            >
-              {METRIC_OPTIONS.map((m) => (
-                <option key={m.key} value={m.key}>{m.label}</option>
-              ))}
-            </select>
-          </label>
+              options={METRIC_SELECT_OPTIONS}
+              onChange={(val) => setGsMetric(val as GoalSeekTargetMetric)}
+              size="md"
+              className="w-full"
+            />
+          </div>
 
           <label className="text-xs space-y-1">
             <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Target Value</span>

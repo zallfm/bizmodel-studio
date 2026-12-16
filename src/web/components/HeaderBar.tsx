@@ -15,6 +15,23 @@ import {
 } from 'lucide-react';
 import type { ScenarioName } from '../../domain/types.js';
 import type { ModelSummaryDto } from '../api.js';
+import { formatCompactMoney } from '../utils/format.js';
+import { type BadgeTone, EditorialSelect, type SelectOption } from './ui/EditorialSelect.js';
+
+function gradeToTone(grade?: string): BadgeTone {
+  switch (grade?.toUpperCase()) {
+    case 'A':
+    case 'B':
+      return 'emerald';
+    case 'C':
+      return 'amber';
+    case 'D':
+    case 'F':
+      return 'crimson';
+    default:
+      return 'neutral';
+  }
+}
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -61,6 +78,17 @@ export function HeaderBar({
   theme,
   onToggleTheme,
 }: HeaderBarProps) {
+  const modelOptions: SelectOption<string>[] = models.map((m) => ({
+    value: m.id,
+    label: m.name,
+    badge: m.lintGrade ? `[${m.lintGrade}]` : undefined,
+    badgeTone: gradeToTone(m.lintGrade),
+    description:
+      m.endingArr !== undefined
+        ? `${m.industry} • ${formatCompactMoney(m.endingArr, m.currency)} ARR`
+        : m.industry,
+  }));
+
   return (
     <header
       className="h-12 w-full border-b px-3 flex items-center justify-between gap-2 shrink-0 select-none overflow-x-auto"
@@ -92,22 +120,18 @@ export function HeaderBar({
         />
 
         <div className="flex items-center gap-1 shrink-0">
-          <select
-            aria-label="Active Financial Model"
+          <EditorialSelect
+            ariaLabel="Active Financial Model"
             value={selectedModelId}
-            onChange={(e) => onSelectModel(e.target.value)}
-            className="editorial-input h-7 py-0 px-2 text-xs font-medium max-w-[215px] truncate"
-          >
-            {models.length === 0 ? (
-              <option value="">No models</option>
-            ) : (
-              models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} {m.lintGrade ? `[${m.lintGrade}]` : ''}
-                </option>
-              ))
-            )}
-          </select>
+            options={modelOptions}
+            onChange={onSelectModel}
+            placeholder="No models"
+            size="sm"
+            className="w-[210px]"
+            menuWidth={310}
+            searchable
+            disabled={models.length === 0}
+          />
           {canDeleteModel && (
             <button
               type="button"
@@ -134,7 +158,18 @@ export function HeaderBar({
         >
           {SCENARIOS.map((s) => {
             const active = scenario === s.id;
-            return (
+            const modelOptions: SelectOption<string>[] = models.map((m) => ({
+    value: m.id,
+    label: m.name,
+    badge: m.lintGrade ? `[${m.lintGrade}]` : undefined,
+    badgeTone: gradeToTone(m.lintGrade),
+    description:
+      m.endingArr !== undefined
+        ? `${m.industry} • ${formatCompactMoney(m.endingArr, m.currency)} ARR`
+        : m.industry,
+  }));
+
+  return (
               <button
                 key={s.id}
                 type="button"

@@ -19,6 +19,26 @@ import type {
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
 import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
+import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
+
+const DEPARTMENT_OPTIONS: SelectOption<Department>[] = [
+  { value: 'R&D', label: 'R&D' },
+  { value: 'S&M', label: 'S&M' },
+  { value: 'G&A', label: 'G&A' },
+  { value: 'COGS', label: 'COGS' },
+];
+
+const MILESTONE_TRIGGER_OPTIONS: SelectOption<string>[] = [
+  { value: '', label: 'Fixed' },
+  { value: 'mrr', label: 'Every +MRR' },
+  { value: 'customers', label: 'Every +Customers' },
+];
+
+const INSTRUMENT_OPTIONS: SelectOption<'priced' | 'safe_post_money' | 'safe_pre_money'>[] = [
+  { value: 'priced', label: 'Priced Equity' },
+  { value: 'safe_post_money', label: 'Post-Money SAFE' },
+  { value: 'safe_pre_money', label: 'Pre-Money SAFE' },
+];
 
 export interface PnlCohortsWorkbenchProps {
   model: BusinessModel;
@@ -532,15 +552,18 @@ export function PnlCohortsWorkbench({
           </div>
           <div className="flex items-center gap-2 text-xs">
             <span style={{ color: 'var(--text-muted)' }}>Cohorts shown:</span>
-            <select
+            <EditorialSelect<number>
+              ariaLabel="Cohorts shown"
               value={cohortLimit}
-              onChange={(e) => setCohortLimit(Number(e.target.value))}
-              className="editorial-input h-7 py-0 px-2 text-xs font-mono-num"
-            >
-              <option value={12}>First 12</option>
-              <option value={24}>First 24</option>
-              <option value={36}>All ({projection.retentionMatrix.length})</option>
-            </select>
+              options={[
+                { value: 12, label: 'First 12' },
+                { value: 24, label: 'First 24' },
+                { value: 36, label: `All (${projection.retentionMatrix.length})` },
+              ]}
+              onChange={setCohortLimit}
+              size="sm"
+              className="w-28 font-mono-num"
+            />
           </div>
         </div>
 
@@ -662,16 +685,14 @@ export function PnlCohortsWorkbench({
                     />
                   </td>
                   <td>
-                    <select
+                    <EditorialSelect
+                      ariaLabel={`Department for ${role.title}`}
                       value={role.department}
-                      onChange={(e) => handleUpdateRole(idx, { department: e.target.value as Department })}
-                      className="editorial-input h-7 text-xs"
-                    >
-                      <option value="R&D">R&amp;D</option>
-                      <option value="S&M">S&amp;M</option>
-                      <option value="G&A">G&amp;A</option>
-                      <option value="COGS">COGS</option>
-                    </select>
+                      options={DEPARTMENT_OPTIONS}
+                      onChange={(department) => handleUpdateRole(idx, { department })}
+                      size="sm"
+                      className="w-24"
+                    />
                   </td>
                   <td className="text-right">
                     <input
@@ -701,10 +722,11 @@ export function PnlCohortsWorkbench({
                     />
                   </td>
                   <td>
-                    <select
+                    <EditorialSelect
+                      ariaLabel={`Milestone trigger for ${role.title}`}
                       value={role.triggerMetric ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                      options={MILESTONE_TRIGGER_OPTIONS}
+                      onChange={(val) => {
                         if (val === 'mrr' || val === 'customers') {
                           handleUpdateRole(idx, {
                             triggerMetric: val,
@@ -719,12 +741,10 @@ export function PnlCohortsWorkbench({
                           });
                         }
                       }}
-                      className="editorial-input h-7 text-xs"
-                    >
-                      <option value="">Fixed</option>
-                      <option value="mrr">Every +MRR</option>
-                      <option value="customers">Every +Customers</option>
-                    </select>
+                      size="sm"
+                      className="w-40"
+                      menuWidth={180}
+                    />
                   </td>
                   <td className="text-right">
                     {role.triggerMetric ? (
@@ -854,10 +874,11 @@ export function PnlCohortsWorkbench({
                         />
                       </td>
                       <td>
-                        <select
+                        <EditorialSelect
+                          ariaLabel={`Instrument for ${round.name}`}
                           value={inst}
-                          onChange={(e) => {
-                            const nextInst = e.target.value as 'priced' | 'safe_post_money' | 'safe_pre_money';
+                          options={INSTRUMENT_OPTIONS}
+                          onChange={(nextInst) => {
                             const nextIsSafe = nextInst !== 'priced';
                             handleUpdateRound(idx, {
                               instrument: nextInst,
@@ -872,12 +893,10 @@ export function PnlCohortsWorkbench({
                                   }),
                             });
                           }}
-                          className="editorial-input h-7 text-xs"
-                        >
-                          <option value="priced">Priced Equity</option>
-                          <option value="safe_post_money">Post-Money SAFE</option>
-                          <option value="safe_pre_money">Pre-Money SAFE</option>
-                        </select>
+                          size="sm"
+                          className="w-40"
+                          menuWidth={190}
+                        />
                       </td>
                       <td className="text-right">
                         <input

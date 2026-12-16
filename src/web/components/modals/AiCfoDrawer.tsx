@@ -13,6 +13,7 @@ import type {
   SkillDefinition,
 } from '../../../domain/types.js';
 import { api, type ByokProvider } from '../../api.js';
+import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 const STORAGE_KEY = 'bizmodel:byok-llm';
 
@@ -23,13 +24,54 @@ interface StoredByokConfig {
   baseUrl: string;
 }
 
-const PROVIDER_DEFAULTS: Record<ByokProvider, { label: string; model: string; baseUrl: string; needsKey: boolean }> = {
-  openai: { label: 'OpenAI', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1', needsKey: true },
-  anthropic: { label: 'Anthropic Claude', model: 'claude-3-5-sonnet-latest', baseUrl: 'https://api.anthropic.com', needsKey: true },
-  gemini: { label: 'Google Gemini', model: 'gemini-2.5-flash', baseUrl: '', needsKey: true },
-  ollama: { label: 'Local Ollama', model: 'llama3.1', baseUrl: 'http://localhost:11434', needsKey: false },
-  'openai-compatible': { label: 'OpenAI-Compatible / OpenRouter', model: 'openai/gpt-4o-mini', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true },
+const PROVIDER_DEFAULTS: Record<
+  ByokProvider,
+  { label: string; model: string; baseUrl: string; needsKey: boolean; subtext: string }
+> = {
+  openai: {
+    label: 'OpenAI',
+    model: 'gpt-4o-mini',
+    baseUrl: 'https://api.openai.com/v1',
+    needsKey: true,
+    subtext: 'API key required • gpt-4o-mini',
+  },
+  anthropic: {
+    label: 'Anthropic Claude',
+    model: 'claude-3-5-sonnet-latest',
+    baseUrl: 'https://api.anthropic.com',
+    needsKey: true,
+    subtext: 'API key required • Claude 3.5 Sonnet',
+  },
+  gemini: {
+    label: 'Google Gemini',
+    model: 'gemini-2.5-flash',
+    baseUrl: '',
+    needsKey: true,
+    subtext: 'API key required • Gemini 2.5 Flash',
+  },
+  ollama: {
+    label: 'Local Ollama',
+    model: 'llama3.1',
+    baseUrl: 'http://localhost:11434',
+    needsKey: false,
+    subtext: 'Local server • No API key needed',
+  },
+  'openai-compatible': {
+    label: 'OpenAI-Compatible / OpenRouter',
+    model: 'openai/gpt-4o-mini',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    needsKey: true,
+    subtext: 'Custom base URL • OpenRouter / vLLM',
+  },
 };
+
+const PROVIDER_OPTIONS: SelectOption<ByokProvider>[] = (
+  Object.keys(PROVIDER_DEFAULTS) as ByokProvider[]
+).map((key) => ({
+  value: key,
+  label: PROVIDER_DEFAULTS[key].label,
+  description: PROVIDER_DEFAULTS[key].subtext,
+}));
 
 const MODES: { id: AiAdvisoryMode; label: string; desc: string }[] = [
   { id: 'vc-red-team', label: 'VC Red-Team', desc: 'Institutional diligence critique' },
@@ -333,18 +375,18 @@ export function AiCfoDrawer({
             {configOpen && (
               <div className="p-3.5 space-y-2.5 border-t text-xs" style={{ borderColor: 'var(--border)' }}>
                 <div className="grid grid-cols-2 gap-2.5">
-                  <label className="space-y-1">
+                  <div className="space-y-1">
                     <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Provider</span>
-                    <select
+                    <EditorialSelect
+                      ariaLabel="BYOK Provider"
                       value={byok.provider}
-                      onChange={(e) => handleProviderChange(e.target.value as ByokProvider)}
-                      className="editorial-input w-full h-8 text-xs"
-                    >
-                      {(Object.keys(PROVIDER_DEFAULTS) as ByokProvider[]).map((key) => (
-                        <option key={key} value={key}>{PROVIDER_DEFAULTS[key].label}</option>
-                      ))}
-                    </select>
-                  </label>
+                      options={PROVIDER_OPTIONS}
+                      onChange={handleProviderChange}
+                      size="md"
+                      className="w-full"
+                      menuWidth={260}
+                    />
+                  </div>
 
                   <label className="space-y-1">
                     <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Model</span>

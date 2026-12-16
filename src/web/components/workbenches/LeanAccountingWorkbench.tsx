@@ -16,42 +16,68 @@ import type {
   LeanAccountingResult,
   LeapOfFaithAssumption,
   PivotType,
-  TornadoDriverKey,
   ValidationLevel,
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
+import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 export interface LeanAccountingWorkbenchProps {
   model: BusinessModel;
   onSaveModel: (nextModel: BusinessModel) => Promise<void>;
 }
 
-const CATEGORIES: AssumptionCategory[] = ['desirability', 'viability', 'feasibility', 'channel', 'pricing'];
-
-const PIVOT_TYPES: PivotType[] = [
-  'zoom-in',
-  'zoom-out',
-  'customer-segment',
-  'customer-need',
-  'platform',
-  'business-architecture',
-  'value-capture',
-  'engine-of-growth',
-  'channel',
-  'technology',
+const ENGINE_OPTIONS: SelectOption<EngineOfGrowth>[] = [
+  { value: 'sticky', label: 'Sticky' },
+  { value: 'viral', label: 'Viral' },
+  { value: 'paid', label: 'Paid' },
 ];
 
-const DRIVER_KEYS: TornadoDriverKey[] = [
-  'monthlyNewCustomers',
-  'monthlyCustomerGrowthRatePct',
-  'monthlyLogoChurnRatePct',
-  'monthlyExpansionRatePct',
-  'priceMultiplier',
-  'cac',
-  'cogsPctOfRevenue',
+const CATEGORY_LABELS: Record<AssumptionCategory, string> = {
+  desirability: 'Desirability',
+  viability: 'Viability',
+  feasibility: 'Feasibility',
+  channel: 'Channel',
+  pricing: 'Pricing',
+};
+
+const CATEGORY_OPTIONS: SelectOption<AssumptionCategory>[] = (
+  Object.keys(CATEGORY_LABELS) as AssumptionCategory[]
+).map((key) => ({
+  value: key,
+  label: CATEGORY_LABELS[key],
+}));
+
+const PIVOT_TYPE_OPTIONS: SelectOption<string>[] = [
+  { value: '', label: 'No Pivot Type' },
+  { value: 'zoom-in', label: 'Zoom-In' },
+  { value: 'zoom-out', label: 'Zoom-Out' },
+  { value: 'customer-segment', label: 'Customer Segment' },
+  { value: 'customer-need', label: 'Customer Need' },
+  { value: 'platform', label: 'Platform' },
+  { value: 'business-architecture', label: 'Business Architecture' },
+  { value: 'value-capture', label: 'Value Capture' },
+  { value: 'engine-of-growth', label: 'Engine of Growth' },
+  { value: 'channel', label: 'Channel' },
+  { value: 'technology', label: 'Technology' },
 ];
 
-const EXPERIMENT_STATUSES: ExperimentStatus[] = ['planned', 'running', 'validated', 'invalidated'];
+const TORNADO_DRIVER_OPTIONS: SelectOption<string>[] = [
+  { value: '', label: 'No Tornado Driver' },
+  { value: 'monthlyNewCustomers', label: 'New Customers / Mo' },
+  { value: 'monthlyCustomerGrowthRatePct', label: 'Acquisition Growth (%)' },
+  { value: 'monthlyLogoChurnRatePct', label: 'Monthly Logo Churn (%)' },
+  { value: 'monthlyExpansionRatePct', label: 'Monthly Expansion (%)' },
+  { value: 'priceMultiplier', label: 'Price Multiplier (x)' },
+  { value: 'cac', label: 'Customer Acquisition Cost' },
+  { value: 'cogsPctOfRevenue', label: 'COGS (% of Revenue)' },
+];
+
+const EXPERIMENT_STATUS_OPTIONS: SelectOption<ExperimentStatus>[] = [
+  { value: 'planned', label: 'Planned', dotColor: 'var(--text-muted)' },
+  { value: 'running', label: 'Running', dotColor: 'var(--amber)' },
+  { value: 'validated', label: 'Validated', dotColor: 'var(--accent)' },
+  { value: 'invalidated', label: 'Invalidated', dotColor: 'var(--crimson)' },
+];
 
 export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWorkbenchProps) {
   const [draft, setDraft] = useState<LeanAccountingConfig>(model.leanAccounting);
@@ -246,15 +272,16 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                 className="editorial-input font-mono-num w-1/2 h-7 text-right text-xs"
                 title="North Star Target"
               />
-              <select
-                value={draft.engineOfGrowth}
-                onChange={(e) => setDraft((p) => ({ ...p, engineOfGrowth: e.target.value as EngineOfGrowth }))}
-                className="editorial-input w-1/2 h-7 text-xs capitalize"
-              >
-                <option value="sticky">Sticky</option>
-                <option value="viral">Viral</option>
-                <option value="paid">Paid</option>
-              </select>
+              <div className="w-1/2">
+                <EditorialSelect
+                  ariaLabel="Engine of Growth"
+                  value={draft.engineOfGrowth}
+                  options={ENGINE_OPTIONS}
+                  onChange={(engineOfGrowth) => setDraft((p) => ({ ...p, engineOfGrowth }))}
+                  size="sm"
+                  className="w-full"
+                />
+              </div>
             </div>
           </div>
         </section>
@@ -403,15 +430,14 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       onChange={(e) => handleUpdateAssumption(idx, { title: e.target.value })}
                       className="editorial-input h-7 text-xs font-semibold flex-1 min-w-[180px]"
                     />
-                    <select
+                    <EditorialSelect
+                      ariaLabel={`Category for ${a.title}`}
                       value={a.category}
-                      onChange={(e) => handleUpdateAssumption(idx, { category: e.target.value as AssumptionCategory })}
-                      className="editorial-input h-7 text-xs capitalize"
-                    >
-                      {CATEGORIES.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
+                      options={CATEGORY_OPTIONS}
+                      onChange={(category) => handleUpdateAssumption(idx, { category })}
+                      size="sm"
+                      className="w-36"
+                    />
                     {scored?.tornadoRank && (
                       <span
                         className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full"
@@ -496,35 +522,33 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                     ))}
                   </div>
 
-                  <select
+                  <EditorialSelect
+                    ariaLabel={`Linked Tornado Driver for ${a.title}`}
                     value={a.linkedDriver ?? ''}
-                    onChange={(e) =>
+                    options={TORNADO_DRIVER_OPTIONS}
+                    onChange={(val) =>
                       handleUpdateAssumption(idx, {
-                        linkedDriver: e.target.value || undefined,
+                        linkedDriver: val || undefined,
                       })
                     }
-                    className="editorial-input h-7 text-xs"
-                  >
-                    <option value="">No Tornado Driver</option>
-                    {DRIVER_KEYS.map((dk) => (
-                      <option key={dk} value={dk}>{dk}</option>
-                    ))}
-                  </select>
+                    size="sm"
+                    className="w-48"
+                    menuWidth={240}
+                  />
 
-                  <select
+                  <EditorialSelect
+                    ariaLabel={`Recommended Pivot Type for ${a.title}`}
                     value={a.recommendedPivotType ?? ''}
-                    onChange={(e) =>
+                    options={PIVOT_TYPE_OPTIONS}
+                    onChange={(val) =>
                       handleUpdateAssumption(idx, {
-                        recommendedPivotType: (e.target.value as PivotType) || undefined,
+                        recommendedPivotType: (val as PivotType) || undefined,
                       })
                     }
-                    className="editorial-input h-7 text-xs"
-                  >
-                    <option value="">Pivot Type...</option>
-                    {PIVOT_TYPES.map((pt) => (
-                      <option key={pt} value={pt}>{pt}</option>
-                    ))}
-                  </select>
+                    size="sm"
+                    className="w-44"
+                    menuWidth={210}
+                  />
                 </div>
 
                 <div className="flex items-center gap-2 text-xs">
@@ -596,26 +620,30 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                     placeholder="Experiment name..."
                     className="editorial-input flex-1 min-w-[200px] h-8 text-xs font-semibold"
                   />
-                  <select
-                    aria-label="Linked LOFA"
+                  <EditorialSelect
+                    ariaLabel="Linked LOFA"
                     value={exp.assumptionId}
-                    onChange={(e) => handleUpdateExperiment(idx, { assumptionId: e.target.value })}
-                    className="editorial-input w-64 h-8 text-xs"
-                  >
-                    {draft.assumptions.map((a) => (
-                      <option key={a.id} value={a.id}>{a.title}</option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Experiment Status"
+                    options={draft.assumptions.map((a) => ({
+                      value: a.id,
+                      label: a.title,
+                      badge: CATEGORY_LABELS[a.category],
+                      badgeTone: 'neutral',
+                    }))}
+                    onChange={(assumptionId) => handleUpdateExperiment(idx, { assumptionId })}
+                    placeholder="Link LOFA..."
+                    size="md"
+                    className="w-64"
+                    menuWidth={300}
+                    searchable
+                  />
+                  <EditorialSelect
+                    ariaLabel="Experiment Status"
                     value={exp.status}
-                    onChange={(e) => handleUpdateExperiment(idx, { status: e.target.value as ExperimentStatus })}
-                    className="editorial-input w-28 h-8 text-xs capitalize"
-                  >
-                    {EXPERIMENT_STATUSES.map((st) => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
+                    options={EXPERIMENT_STATUS_OPTIONS}
+                    onChange={(status) => handleUpdateExperiment(idx, { status })}
+                    size="md"
+                    className="w-32"
+                  />
                   <button
                     type="button"
                     onClick={() => handleDeleteExperiment(idx)}

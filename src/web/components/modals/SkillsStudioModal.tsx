@@ -7,6 +7,28 @@ import { useMemo, useState } from 'react';
 import { Copy, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import type { SkillDefinition } from '../../../domain/types.js';
 import { api, type SkillDraft } from '../../api.js';
+import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
+
+const ROLE_ACRONYMS: Record<string, string> = {
+  cfo: 'CFO',
+  vc: 'VC',
+  revops: 'RevOps',
+  fpna: 'FP&A',
+  saas: 'SaaS',
+  gtm: 'GTM',
+  ai: 'AI',
+};
+
+function formatRoleLabel(role: string): string {
+  return role
+    .split(/[-_]/g)
+    .filter(Boolean)
+    .map((part) => {
+      const lower = part.toLowerCase();
+      return ROLE_ACRONYMS[lower] ?? lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
 
 export interface SkillsStudioModalProps {
   open: boolean;
@@ -34,6 +56,14 @@ export function SkillsStudioModal({
   const roles = useMemo(
     () => Array.from(new Set(skills.map((s) => s.role))).sort(),
     [skills],
+  );
+
+  const roleOptions: SelectOption<string>[] = useMemo(
+    () => [
+      { value: 'all', label: `All Roles (${skills.length})` },
+      ...roles.map((r) => ({ value: r, label: formatRoleLabel(r) })),
+    ],
+    [roles, skills.length],
   );
 
   const filteredSkills = useMemo(() => {
@@ -252,16 +282,14 @@ export function SkillsStudioModal({
                   className="editorial-input w-full h-7 pl-8 text-xs"
                 />
               </div>
-              <select
+              <EditorialSelect
+                ariaLabel="Filter skills by role"
                 value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="editorial-input w-full h-7 text-xs"
-              >
-                <option value="all">All Roles ({skills.length})</option>
-                {roles.map((r) => (
-                  <option key={r} value={r}>{r}</option>
-                ))}
-              </select>
+                options={roleOptions}
+                onChange={setRoleFilter}
+                size="sm"
+                className="w-full"
+              />
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y" style={{ borderColor: 'var(--border)' }}>
