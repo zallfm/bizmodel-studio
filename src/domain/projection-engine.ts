@@ -224,7 +224,7 @@ export function evaluateModel(
     const netCashFlow = roundCents(endingCash - beginningCash);
     const operatingCashFlow = roundCents(netCashFlow - fundraisingInflow);
 
-    if (cashOutMonth === null && endingCash <= 0) {
+    if (cashOutMonth === null && (endingCash < 0 || (endingCash === 0 && (beginningCash > 0 || operatingCashFlow < 0)))) {
       cashOutMonth = m;
       const burn = beginningCash - endingCash;
       if (beginningCash > 0 && burn > 0) {
@@ -383,7 +383,7 @@ export function evaluateModel(
       const netCashFlow = roundCents(operatingCashFlow + fundraisingInflow);
       const endingCash = roundCents(beginningCash + netCashFlow);
 
-      if (cashOutMonth === null && endingCash <= 0) {
+      if (cashOutMonth === null && (endingCash < 0 || (endingCash === 0 && (beginningCash > 0 || operatingCashFlow < 0)))) {
         cashOutMonth = m;
         const burn = beginningCash - endingCash;
         if (beginningCash > 0 && burn > 0) {

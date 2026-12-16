@@ -118,17 +118,20 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
     ),
   );
 
-  // FM03: CAC payback > 24 months
-  const fm03Pass = m.cacPaybackMonths <= 24;
+  // FM03: CAC payback > 24 months (or unachievable when gross margin <= 0%)
+  const unachievablePayback = m.cac > 0 && m.grossMarginPct <= 0;
+  const fm03Pass = !unachievablePayback && m.cacPaybackMonths <= 24;
   rules.push(
     makeRule(
       'FM03',
       'CAC Payback Within 24 Months',
-      m.cacPaybackMonths > 36 ? 'error' : 'warning',
+      unachievablePayback || m.cacPaybackMonths > 36 ? 'error' : 'warning',
       fm03Pass,
       fm03Pass
         ? `CAC payback period is ${m.cacPaybackMonths} months.`
-        : `CAC payback is ${m.cacPaybackMonths} months (exceeds 24-month threshold).`,
+        : unachievablePayback
+          ? 'CAC payback is unachievable because gross margin is <= 0%.'
+          : `CAC payback is ${m.cacPaybackMonths} months (exceeds 24-month threshold).`,
       'Reduce CAC, improve gross margin, or increase blended ARPA / annual upfront mix.',
       m.cacPaybackMonths,
       24,

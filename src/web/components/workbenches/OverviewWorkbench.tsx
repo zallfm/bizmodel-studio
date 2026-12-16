@@ -317,7 +317,11 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
               LTV : CAC
             </span>
             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono-num whitespace-nowrap shrink-0" style={badgeStyle(ltvTone)}>
-              {m.cacPaybackMonths.toFixed(1)} mo payback
+              {m.cac > 0 && m.grossMarginPct <= 0
+                ? 'N/A payback'
+                : m.endingArr === 0 && m.cac === 0
+                  ? '— payback'
+                  : `${m.cacPaybackMonths.toFixed(1)} mo payback`}
             </span>
           </div>
           <div className="font-mono-num text-2xl font-semibold mt-1.5 tracking-tight">

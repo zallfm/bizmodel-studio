@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { compareScenarios, evaluateModel } from '../../src/domain/index.js';
+import {
+  compareScenarios,
+  evaluateModel,
+  lintModel,
+} from '../../src/domain/index.js';
 import { createHealthySaasModel } from './fixtures.js';
 
 describe('Projection Engine & Scenario Comparison', () => {
@@ -126,5 +130,34 @@ describe('Projection Engine & Scenario Comparison', () => {
     const smPrevQuarter = proj.monthlyRows.slice(30, 33).reduce((s, r) => s + r.smOpex, 0);
     const expectedMagic = ((m36.mrr - m33.mrr) * 12) / smPrevQuarter;
     expect(proj.metrics.magicNumber).toBeCloseTo(expectedMagic, 2);
+  });
+
+  it('does not trigger false cashOutMonth on 0-cash/0-burn blank model and marks FM03 error when GM <= 0%', () => {
+    const blankModel = createHealthySaasModel();
+    blankModel.financials.initialCash = 0;
+    blankModel.financials.initialCustomers = 0;
+    blankModel.financials.monthlyNewCustomers = 0;
+    blankModel.financials.fixedMonthlyOpex = 0;
+    blankModel.financials.rdOpexMonthly = 0;
+    blankModel.financials.smOpexMonthly = 0;
+    blankModel.financials.gaOpexMonthly = 0;
+    blankModel.financials.cac = 0;
+    blankModel.financials.cogsPctOfRevenue = 0;
+    blankModel.financials.variableCostPerCustomer = 0;
+    blankModel.headcount.roles = [];
+    blankModel.fundraising = [];
+    const blankProj = evaluateModel(blankModel);
+    expect(blankProj.endingCash).toBe(0);
+    expect(blankProj.cashOutMonth).toBeNull();
+
+    const negGmModel = createHealthySaasModel();
+    negGmModel.financials.cogsPctOfRevenue = 95;
+    negGmModel.financials.variableCostPerCustomer = 500;
+    negGmModel.financials.cac = 500;
+    const negLint = lintModel(negGmModel, { monteCarloIterations: 50 });
+    const fm03 = negLint.rules.find((r) => r.ruleId === 'FM03');
+    expect(fm03?.passed).toBe(false);
+    expect(fm03?.severity).toBe('error');
+    expect(fm03?.message).toContain('<= 0%');
   });
 });

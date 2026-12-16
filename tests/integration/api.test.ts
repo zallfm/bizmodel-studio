@@ -54,7 +54,40 @@ describe('HTTP REST API Integration Tests', () => {
 
     const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
     expect(tpl.statusCode).toBe(200);
-    expect(tpl.json().templates).toHaveLength(4);
+    expect(tpl.json().templates).toHaveLength(5);
+
+    // Instantiate Blank Zero-Start Model in IDR and verify all KPIs start at 0 with no false Cash-Out Cliff
+    const blankCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: {
+        id: 'blank-idr-smoke',
+        name: 'Blank IDR Smoke',
+        templateId: 'blank-zero-start',
+        currency: 'IDR',
+      },
+    });
+    expect(blankCreate.statusCode).toBe(201);
+    const blankEval = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/blank-idr-smoke/evaluate',
+      payload: { scenario: 'base' },
+    });
+    expect(blankEval.statusCode).toBe(200);
+    const bj = blankEval.json();
+    expect(bj.projection.metrics.endingArr).toBe(0);
+    expect(bj.projection.metrics.endingMrr).toBe(0);
+    expect(bj.projection.metrics.endingCustomers).toBe(0);
+    expect(bj.projection.endingCash).toBe(0);
+    expect(bj.projection.metrics.netBurnMonthly).toBe(0);
+    expect(bj.projection.cashOutMonth).toBeNull();
+    expect(bj.projection.metrics.totalEquityDilutionPct).toBe(0);
+
+    const blankDel = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/models/blank-idr-smoke',
+    });
+    expect(blankDel.statusCode).toBe(200);
   });
 
   it('lists starter models and supports full CRUD, YAML editing, duplication, and slug guards', async () => {

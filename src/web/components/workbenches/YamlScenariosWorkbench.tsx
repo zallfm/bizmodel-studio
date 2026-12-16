@@ -147,9 +147,24 @@ function buildScenarioMatrixRows(
       id: 'cac-payback',
       metric: 'CAC Payback',
       category: 'Unit Economics',
-      bearDisplay: `${bear.metrics.cacPaybackMonths.toFixed(1)} mo`,
-      baseDisplay: `${base.metrics.cacPaybackMonths.toFixed(1)} mo`,
-      bullDisplay: `${bull.metrics.cacPaybackMonths.toFixed(1)} mo`,
+      bearDisplay:
+        bear.metrics.cac > 0 && bear.metrics.grossMarginPct <= 0
+          ? 'N/A'
+          : bear.metrics.endingArr === 0 && bear.metrics.cac === 0
+            ? '—'
+            : `${bear.metrics.cacPaybackMonths.toFixed(1)} mo`,
+      baseDisplay:
+        base.metrics.cac > 0 && base.metrics.grossMarginPct <= 0
+          ? 'N/A'
+          : base.metrics.endingArr === 0 && base.metrics.cac === 0
+            ? '—'
+            : `${base.metrics.cacPaybackMonths.toFixed(1)} mo`,
+      bullDisplay:
+        bull.metrics.cac > 0 && bull.metrics.grossMarginPct <= 0
+          ? 'N/A'
+          : bull.metrics.endingArr === 0 && bull.metrics.cac === 0
+            ? '—'
+            : `${bull.metrics.cacPaybackMonths.toFixed(1)} mo`,
       bearSort: bear.metrics.cacPaybackMonths,
       baseSort: base.metrics.cacPaybackMonths,
       bullSort: bull.metrics.cacPaybackMonths,
