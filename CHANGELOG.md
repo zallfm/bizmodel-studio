@@ -5,6 +5,26 @@ All notable changes to **bizmodel-studio** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-16
+
+### Added
+
+- **Unified Advanced `<DataTable />` Across All 7 Workbenches (`src/web/components/ui/DataTable.tsx`)**:
+  - Instant search with clear button, pill & `<EditorialSelect />` filter groups, 3-state click-to-sort (`ASC → DESC → None`) with numeric-first comparison, pagination footer (`First / Prev / Page X of Y / Next / Last`), dynamic rows-per-page limit selector, empty-state `"Reset Filters"`, and 1-click CSV export across:
+    - `Overview`: 18-Rule Institutional Model Linter.
+    - `P&L & Cohorts`: Income Statement (`compact`, `0px` horizontal overflow at `1280×800`), Cohort Retention Heatmap, Headcount Plan CRUD, Cap Table Ownership Waterfall, and Budget-vs-Actuals Variance.
+    - `Pricing & PSM`: Pricing Tiers CRUD and Van Westendorp Respondents (`25`+ rows paginated cleanly).
+    - `Risk & Goal-Seek`: 7-Driver Tornado Sensitivity `<DataTable />`.
+    - `Business Case`: Switchable `Scenario Sensitivity | Yearly Cash Flows` `<DataTable />`.
+    - `Lean Accounting`: Search, category/status `<EditorialSelect />` filters, sorting, and pagination on both LOFA Register and Build-Measure-Learn Experiment Log.
+    - `YAML & Exports`: Bear vs. Base vs. Bull Scenario Matrix `<DataTable />` with category pills and numeric sort.
+- **Zero-Glitch Tab View Cache (`src/web/utils/view-cache.ts`)**:
+  - Instant `0ms` tab switching without blank flashes or layout jumps, automatically invalidated via `clearModelCache()` on saves, CSV imports, YAML edits, or deletions.
+
+### Fixed
+
+- **Recharts Zero-Flicker & `EditorialSelect` Layout-Measured Flip**: Disabled series animations on live sliders (`isAnimationActive={false}` + `minWidth={0}`) and added `useLayoutEffect` measured-height repositioning in `EditorialSelect.tsx` so bottom-edge triggers (`y >= 850px`) reliably flip upward inside the viewport.
+
 ## [1.1.2] - 2026-12-16
 
 ### Changed
