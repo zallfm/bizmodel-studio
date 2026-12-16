@@ -5,6 +5,15 @@ All notable changes to **bizmodel-studio** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-16
+
+### Changed
+
+- **Custom Portal `<EditorialSelect />` Dropdown System (`src/web/components/ui/EditorialSelect.tsx`)**:
+  - Replaced all 19 native OS `<select>` elements across `HeaderBar`, `PnlCohortsWorkbench`, `RiskSimulationWorkbench`, `LeanAccountingWorkbench`, `SkillsStudioModal`, and `AiCfoDrawer` (`0` native `<select>` elements remaining).
+  - Portal rendering (`createPortal` at `z-[120]`) with smart viewport auto-flip, horizontal clamping, inline search filtering (`Active Financial Model` switcher & `Linked LOFA`), semantic status color dots (`Planned`, `Running`, `Validated`, `Invalidated`), full keyboard navigation (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`), and synchronized `Paper` / `Pine Dark` styling.
+  - Mapped raw internal camelCase/kebab-case keys in `Lean Accounting` (`monthlyCustomerGrowthRatePct`, `zoom-in`, `value-capture`) to human-readable business labels.
+
 ## [1.1.1] - 2026-12-16
 
 ### Fixed
