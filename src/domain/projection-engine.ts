@@ -444,19 +444,32 @@ export function evaluateModel(
   const gmRatio = Math.max(0, grossMarginPct / 100);
   const monthlyChurnRatio = effectiveChurnRate / 100;
 
+  // Trailing 3-month Fully Loaded CAC (S&M payroll + marketing opex + paid acquisition spend) / New Customers
+  const cacWindow = Math.min(3, monthlyRows.length);
+  let trailingSmSpend = 0;
+  let trailingNewCust = 0;
+  for (let i = monthlyRows.length - cacWindow; i < monthlyRows.length; i += 1) {
+    trailingSmSpend += monthlyRows[i]?.smOpex ?? 0;
+    trailingNewCust += monthlyRows[i]?.newCustomers ?? 0;
+  }
+  const fullyLoadedCac =
+    trailingNewCust > 0
+      ? roundCents(trailingSmSpend / trailingNewCust)
+      : roundCents(effectiveCac);
+
   // Cap LTV at 120 months when churn == 0 to avoid non-finite JSON values
   const ltv =
     monthlyChurnRatio > 0
       ? roundCents((blendedArpa * gmRatio) / monthlyChurnRatio)
       : roundCents(blendedArpa * gmRatio * 120);
-  const ltvToCac = effectiveCac > 0 ? roundCents(ltv / effectiveCac) : 0;
+  const ltvToCac = fullyLoadedCac > 0 ? roundCents(ltv / fullyLoadedCac) : 0;
   const monthlyGrossProfitPerCustomer = blendedArpa * gmRatio;
   const cacPaybackMonths =
     monthlyGrossProfitPerCustomer > 0
-      ? roundCents(effectiveCac / monthlyGrossProfitPerCustomer)
+      ? roundCents(fullyLoadedCac / monthlyGrossProfitPerCustomer)
       : 0;
 
-  // YoY ARR Growth + Ending EBITDA Margin => Rule of 40
+  // YoY ARR Growth + Trailing 12-Month (LTM) EBITDA Margin => Rule of 40
   let yoyArrGrowthPct = 0;
   if (monthlyRows.length > 12) {
     const yearAgoRow = monthlyRows[monthlyRows.length - 13];
@@ -470,17 +483,24 @@ export function evaluateModel(
         (Math.pow(endingArr / firstRow.arr, 12 / (monthlyRows.length - 1)) - 1) * 100;
     }
   }
-  const endingEbitdaMarginPct =
-    lastRow && lastRow.revenue > 0 ? (lastRow.ebitda / lastRow.revenue) * 100 : 0;
-  const ruleOf40 = roundCents(yoyArrGrowthPct + endingEbitdaMarginPct);
 
-  // Trailing 12-month Operating Cash Flow & Burn Multiple
+  // Trailing 12-month Operating Cash Flow, LTM EBITDA Margin & Burn Multiple
   const trailingWindowLen = Math.min(12, monthlyRows.length);
   const trailingStartIdx = Math.max(0, monthlyRows.length - trailingWindowLen);
   let trailingOpCashFlow = 0;
+  let trailingLtmRevenue = 0;
+  let trailingLtmEbitda = 0;
   for (let i = trailingStartIdx; i < monthlyRows.length; i += 1) {
-    trailingOpCashFlow += monthlyRows[i]?.operatingCashFlow ?? 0;
+    const row = monthlyRows[i];
+    if (!row) continue;
+    trailingOpCashFlow += row.operatingCashFlow;
+    trailingLtmRevenue += row.revenue;
+    trailingLtmEbitda += row.ebitda;
   }
+  const ltmEbitdaMarginPct =
+    trailingLtmRevenue > 0 ? (trailingLtmEbitda / trailingLtmRevenue) * 100 : 0;
+  const ruleOf40 = roundCents(yoyArrGrowthPct + ltmEbitdaMarginPct);
+
   const trailingNetBurn = Math.max(0, -trailingOpCashFlow);
   const baseArrIdx = Math.max(0, trailingStartIdx - 1);
   const startArrForPeriod =
@@ -491,19 +511,32 @@ export function evaluateModel(
   const burnMultiple =
     trailingNetBurn <= 0 ? 0 : netNewArr > 0 ? roundCents(trailingNetBurn / netNewArr) : 99;
 
-  // Magic Number = (Ending MRR - MRR 3 months ago) * 12 / trailing 3M S&M spend
+  // Scale VP Magic Number = (Ending MRR - MRR 3 months ago) * 12 / full prior quarter S&M spend (M[n-5]..M[n-3])
   let magicNumber = 0;
-  if (monthlyRows.length >= 4) {
+  if (monthlyRows.length >= 6) {
     const qEndIdx = monthlyRows.length - 1;
     const qPrevIdx = monthlyRows.length - 4;
     const qDeltaMrr = (monthlyRows[qEndIdx]?.mrr ?? 0) - (monthlyRows[qPrevIdx]?.mrr ?? 0);
-    const smSpendStart = Math.max(0, qPrevIdx - 2);
+    const smSpendStart = qPrevIdx - 2;
     let smSpend = 0;
     for (let i = smSpendStart; i <= qPrevIdx; i += 1) {
       smSpend += monthlyRows[i]?.smOpex ?? 0;
     }
     if (smSpend > 0) {
       magicNumber = roundCents((qDeltaMrr * 12) / smSpend);
+    }
+  } else if (monthlyRows.length >= 4) {
+    const qEndIdx = monthlyRows.length - 1;
+    const qPrevIdx = monthlyRows.length - 4;
+    const qDeltaMrr = (monthlyRows[qEndIdx]?.mrr ?? 0) - (monthlyRows[qPrevIdx]?.mrr ?? 0);
+    const monthsCovered = qPrevIdx + 1;
+    let smSpend = 0;
+    for (let i = 0; i <= qPrevIdx; i += 1) {
+      smSpend += monthlyRows[i]?.smOpex ?? 0;
+    }
+    const annualizedSmFactor = 3 / monthsCovered;
+    if (smSpend > 0) {
+      magicNumber = roundCents((qDeltaMrr * 12) / (smSpend * annualizedSmFactor));
     }
   }
 
@@ -526,7 +559,8 @@ export function evaluateModel(
     blendedArpa,
     grossMarginPct,
     ltv,
-    cac: roundCents(effectiveCac),
+    cac: fullyLoadedCac,
+    paidCac: roundCents(effectiveCac),
     ltvToCac,
     cacPaybackMonths,
     nrrPct: lastCohort?.annualizedNrrPct ?? 100,

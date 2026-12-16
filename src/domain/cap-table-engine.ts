@@ -93,17 +93,14 @@ function computePendingSafeShares(
   // 1. Pre-money SAFEs convert relative to pre-SAFE capitalization
   if (pendingPreSafes.length > 0) {
     let totalPreWeight = 0;
+    const hasPricedValuation = referencePreMoney !== undefined && referencePreMoney > 0;
     for (const s of pendingPreSafes) {
       const capVal = s.valuationCap && s.valuationCap > 0 ? s.valuationCap : Infinity;
       const discFactor = 1 - Math.min(Math.max(s.discountPct ?? 0, 0), 90) / 100;
-      const refPre =
-        referencePreMoney !== undefined && referencePreMoney > 0
-          ? referencePreMoney
-          : s.preMoneyValuation;
-      const discVal = refPre > 0 ? refPre * discFactor : Infinity;
+      const discVal = hasPricedValuation ? referencePreMoney * discFactor : Infinity;
       let effVal = Math.min(capVal, discVal);
       if (!Number.isFinite(effVal) || effVal <= 0) {
-        effVal = s.amount * 10;
+        effVal = s.preMoneyValuation > 0 ? s.preMoneyValuation : s.amount * 10;
       }
       totalPreWeight += s.amount / effVal;
     }
@@ -114,17 +111,14 @@ function computePendingSafeShares(
     safeHolders += totalPreWeight * scale;
   }
 
-  // 2. Post-money SAFEs claim a fixed post-SAFE ownership slice
+  // 2. Post-money SAFEs claim a fixed post-SAFE ownership slice (amount / post-money cap; discount triggers only at priced round conversion)
   if (pendingPostSafes.length > 0) {
     let totalPostFrac = 0;
+    const hasPricedValuation = referencePreMoney !== undefined && referencePreMoney > 0;
     for (const s of pendingPostSafes) {
       const capVal = s.valuationCap && s.valuationCap > 0 ? s.valuationCap : Infinity;
       const discFactor = 1 - Math.min(Math.max(s.discountPct ?? 0, 0), 90) / 100;
-      const refPre =
-        referencePreMoney !== undefined && referencePreMoney > 0
-          ? referencePreMoney
-          : s.preMoneyValuation;
-      const discVal = refPre > 0 ? refPre * discFactor + s.amount : Infinity;
+      const discVal = hasPricedValuation ? referencePreMoney * discFactor + s.amount : Infinity;
       let effVal = Math.min(capVal, discVal);
       if (!Number.isFinite(effVal) || effVal <= 0) {
         effVal = s.preMoneyValuation > 0 ? s.preMoneyValuation + s.amount : s.amount * 10;

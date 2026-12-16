@@ -94,9 +94,16 @@ export function evaluateLeanAccounting(
     if (exp.status === 'running') running += 1;
     if (exp.status === 'validated') validated += 1;
     if (exp.status === 'invalidated') invalidated += 1;
-    if (exp.actualValue !== undefined && exp.targetValue > 0) {
-      attainmentSum += (exp.actualValue / exp.targetValue) * 100;
-      attainmentCount += 1;
+    if (exp.actualValue !== undefined) {
+      const span = exp.targetValue - exp.baselineValue;
+      if (Math.abs(span) > 1e-6) {
+        const progress = ((exp.actualValue - exp.baselineValue) / span) * 100;
+        attainmentSum += Math.max(0, progress);
+        attainmentCount += 1;
+      } else if (exp.targetValue > 0) {
+        attainmentSum += (exp.actualValue / exp.targetValue) * 100;
+        attainmentCount += 1;
+      }
     }
   }
 

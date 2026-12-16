@@ -95,9 +95,30 @@ function findPiecewiseIntersection(
     const d2 = dec2 - inc2;
 
     if (d1 === 0) {
-      return roundCents(p1.price);
+      let plateauEnd = i;
+      while (plateauEnd + 1 < points.length) {
+        const nextPt = points[plateauEnd + 1];
+        if (!nextPt || getDecreasing(nextPt) - getIncreasing(nextPt) !== 0) {
+          break;
+        }
+        plateauEnd += 1;
+      }
+      const endPt = points[plateauEnd] ?? p1;
+      return roundCents((p1.price + endPt.price) / 2);
     }
-    if (d1 > 0 && d2 <= 0) {
+    if (d1 > 0 && d2 === 0) {
+      let plateauEnd = i + 1;
+      while (plateauEnd + 1 < points.length) {
+        const nextPt = points[plateauEnd + 1];
+        if (!nextPt || getDecreasing(nextPt) - getIncreasing(nextPt) !== 0) {
+          break;
+        }
+        plateauEnd += 1;
+      }
+      const endPt = points[plateauEnd] ?? p2;
+      return roundCents((p2.price + endPt.price) / 2);
+    }
+    if (d1 > 0 && d2 < 0) {
       const denom = d1 - d2;
       if (denom === 0) {
         return roundCents(p1.price);

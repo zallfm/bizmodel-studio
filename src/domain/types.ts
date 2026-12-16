@@ -374,6 +374,7 @@ export interface SaasBoardMetrics {
   grossMarginPct: number;
   ltv: number;
   cac: number;
+  paidCac: number;
   ltvToCac: number;
   cacPaybackMonths: number;
   nrrPct: number;
