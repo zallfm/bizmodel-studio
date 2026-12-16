@@ -6,6 +6,7 @@
 
 export * from './types.js';
 export * from './errors.js';
+export * from './currency.js';
 export * from './prng.js';
 export * from './financial-math.js';
 export * from './cohort-engine.js';

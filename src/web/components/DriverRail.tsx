@@ -5,7 +5,7 @@
 
 import { RotateCcw, Save } from 'lucide-react';
 import type { BusinessModel } from '../../domain/types.js';
-import { formatMoney } from '../utils/format.js';
+import { formatCompactMoney, formatMoney, getDefaultFxRate } from '../utils/format.js';
 
 export interface DriverRailValues {
   monthlyNewCustomers: number;
@@ -39,7 +39,22 @@ interface DriverFieldProps {
   step: number;
   inputStep: '1' | 'any';
   unit: string;
+  formatRange?: ((val: number) => string) | undefined;
   onChange: (val: number) => void;
+}
+
+function niceStep(max: number, targetSteps = 200): number {
+  if (!Number.isFinite(max) || max <= 0) return 1;
+  const raw = max / targetSteps;
+  const pow10 = Math.pow(10, Math.floor(Math.log10(raw)));
+  const fraction = raw / pow10;
+  let niceFraction: number;
+  if (fraction <= 1) niceFraction = 1;
+  else if (fraction <= 2) niceFraction = 2;
+  else if (fraction <= 2.5) niceFraction = 2.5;
+  else if (fraction <= 5) niceFraction = 5;
+  else niceFraction = 10;
+  return Math.max(1, niceFraction * pow10);
 }
 
 function DriverField({
@@ -52,6 +67,7 @@ function DriverField({
   step,
   inputStep,
   unit,
+  formatRange,
   onChange,
 }: DriverFieldProps) {
   const clampedSlider = Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
@@ -108,7 +124,7 @@ function DriverField({
       >
         <span>{hint}</span>
         <span className="font-mono-num">
-          {min}..{max}
+          {formatRange ? `${formatRange(min)}..${formatRange(max)}` : `${min}..${max}`}
         </span>
       </div>
     </div>
@@ -139,9 +155,26 @@ export function DriverRail({
   onReset,
 }: DriverRailProps) {
   const cur = model.metadata.currency;
-  const maxCashSlider = Math.max(5_000_000, Math.ceil((model.financials.initialCash * 2) / 500_000) * 500_000);
+  const fxScale = getDefaultFxRate('USD', cur);
+  const cashFloor = 5_000_000 * fxScale;
+  const cashTarget = Math.max(cashFloor, model.financials.initialCash * 2);
+  const cashQuantum = niceStep(cashTarget, 10);
+  const maxCashSlider = Math.max(
+    cashFloor,
+    Math.ceil((model.financials.initialCash * 2) / cashQuantum) * cashQuantum,
+  );
+  const cashStep = niceStep(maxCashSlider, 200);
+
   const maxCustSlider = Math.max(250, Math.ceil((model.financials.monthlyNewCustomers * 2.5) / 50) * 50);
-  const maxCacSlider = Math.max(5_000, Math.ceil((model.financials.cac * 2.5) / 500) * 500);
+
+  const cacFloor = 5_000 * fxScale;
+  const cacTarget = Math.max(cacFloor, model.financials.cac * 2.5);
+  const cacQuantum = niceStep(cacTarget, 10);
+  const maxCacSlider = Math.max(
+    cacFloor,
+    Math.ceil((model.financials.cac * 2.5) / cacQuantum) * cacQuantum,
+  );
+  const cacStep = niceStep(maxCacSlider, 200);
 
   const patch = (key: keyof DriverRailValues, val: number) => {
     onChange({ ...values, [key]: val });
@@ -256,9 +289,10 @@ export function DriverRail({
           value={values.cacPerCustomer}
           min={0}
           max={maxCacSlider}
-          step={25}
+          step={cacStep}
           inputStep="any"
           unit={cur}
+          formatRange={(v) => formatCompactMoney(v, cur)}
           onChange={(v) => patch('cacPerCustomer', Math.max(0, v))}
         />
 
@@ -269,9 +303,10 @@ export function DriverRail({
           value={values.startingCash}
           min={0}
           max={maxCashSlider}
-          step={25000}
+          step={cashStep}
           inputStep="any"
           unit={cur}
+          formatRange={(v) => formatCompactMoney(v, cur)}
           onChange={(v) => patch('startingCash', Math.max(0, v))}
         />
 

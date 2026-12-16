@@ -5,6 +5,7 @@
 
 import {
   BookOpen,
+  Coins,
   Download,
   Moon,
   Plus,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { ScenarioName } from '../../domain/types.js';
 import type { ModelSummaryDto } from '../api.js';
-import { formatCompactMoney } from '../utils/format.js';
+import { formatCompactMoney, getCurrencyDisplaySymbol } from '../utils/format.js';
 import { type BadgeTone, EditorialSelect, type SelectOption } from './ui/EditorialSelect.js';
 
 function gradeToTone(grade?: string): BadgeTone {
@@ -43,6 +44,8 @@ export interface HeaderBarProps {
   onDeleteModel: () => void;
   scenario: ScenarioName;
   onChangeScenario: (scenario: ScenarioName) => void;
+  activeCurrency?: string | undefined;
+  onOpenCurrency?: (() => void) | undefined;
   driverRailOpen: boolean;
   onToggleDriverRail: () => void;
   onOpenNewModel: () => void;
@@ -68,6 +71,8 @@ export function HeaderBar({
   onDeleteModel,
   scenario,
   onChangeScenario,
+  activeCurrency,
+  onOpenCurrency,
   driverRailOpen,
   onToggleDriverRail,
   onOpenNewModel,
@@ -158,18 +163,7 @@ export function HeaderBar({
         >
           {SCENARIOS.map((s) => {
             const active = scenario === s.id;
-            const modelOptions: SelectOption<string>[] = models.map((m) => ({
-    value: m.id,
-    label: m.name,
-    badge: m.lintGrade ? `[${m.lintGrade}]` : undefined,
-    badgeTone: gradeToTone(m.lintGrade),
-    description:
-      m.endingArr !== undefined
-        ? `${m.industry} • ${formatCompactMoney(m.endingArr, m.currency)} ARR`
-        : m.industry,
-  }));
-
-  return (
+            return (
               <button
                 key={s.id}
                 type="button"
@@ -185,6 +179,23 @@ export function HeaderBar({
             );
           })}
         </div>
+
+        {/* Model Currency / FX Pill */}
+        {onOpenCurrency && (
+          <button
+            type="button"
+            onClick={onOpenCurrency}
+            className="editorial-btn h-7 px-2 text-[11px] font-mono-num font-semibold whitespace-nowrap shrink-0"
+            aria-label="Model Currency"
+            title="Switch Model Currency / FX Scale"
+          >
+            <Coins className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+            <span>
+              {getCurrencyDisplaySymbol(activeCurrency ?? 'USD')}{' '}
+              {(activeCurrency ?? 'USD').toUpperCase()}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Right: Workbench Controls */}

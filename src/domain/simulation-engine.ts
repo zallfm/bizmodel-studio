@@ -450,7 +450,14 @@ export function solveGoalSeek(model: BusinessModel, opts: GoalSeekOptions): Goal
   const scenario: ScenarioName = opts.scenario ?? 'base';
   const tolerancePct = opts.tolerancePct ?? 0.1;
   const maxIterations = opts.maxIterations ?? 60;
-  const [defaultMin, defaultMax] = DEFAULT_DRIVER_BOUNDS[opts.driver];
+  const [staticMin, staticMax] = DEFAULT_DRIVER_BOUNDS[opts.driver];
+  let defaultMin = staticMin;
+  let defaultMax = staticMax;
+  if (opts.driver === 'cac') {
+    const baseCac = model.financials.cac;
+    defaultMin = Math.min(1, Math.max(0.01, baseCac * 0.05));
+    defaultMax = Math.max(100_000, baseCac * 20);
+  }
   const minBound = opts.minBound ?? defaultMin;
   const maxBound = opts.maxBound ?? defaultMax;
 

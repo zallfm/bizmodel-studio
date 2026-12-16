@@ -531,7 +531,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   stroke="#B91C1C"
                   strokeDasharray="4 4"
                   label={{
-                    value: '$0 Cliff',
+                    value: `${formatMoney(0, cur)} Cliff`,
                     fill: '#B91C1C',
                     fontSize: 10,
                     position: 'insideBottomRight',

@@ -92,10 +92,12 @@ describe('MCP Server Integration Tests (17 Tools)', () => {
 
     const created = await callTool(
       'create_model_from_template',
-      { templateId: 'ai-usage-hybrid', newId: 'mcp-ai-model', name: 'MCP AI' },
+      { templateId: 'ai-usage-hybrid', newId: 'mcp-ai-model', name: 'MCP AI', currency: 'IDR' },
       12,
     );
     expect(created.metadata.id).toBe('mcp-ai-model');
+    expect(created.metadata.currency).toBe('IDR');
+    expect(created.financials.cac).toBe(520 * 16_000);
 
     const evalRes = await callTool(
       'evaluate_financial_model',

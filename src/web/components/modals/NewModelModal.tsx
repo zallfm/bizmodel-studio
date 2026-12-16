@@ -3,10 +3,12 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, Plus, X } from 'lucide-react';
 import type { BusinessModel } from '../../../domain/types.js';
 import { api, type ModelTemplateSummary } from '../../api.js';
+import { getDefaultFxRate, SUPPORTED_CURRENCIES } from '../../utils/format.js';
+import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 export interface NewModelModalProps {
   open: boolean;
@@ -37,8 +39,24 @@ export function NewModelModal({
   const [name, setName] = useState('');
   const [id, setId] = useState('');
   const [idTouched, setIdTouched] = useState(false);
+  const [currency, setCurrency] = useState<string>('USD');
+  const [fxRateStr, setFxRateStr] = useState<string>('1');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const currencyOptions: SelectOption<string>[] = useMemo(
+    () =>
+      SUPPORTED_CURRENCIES.map((c) => ({
+        value: c.code,
+        label: `${c.symbol} ${c.code} — ${c.name}`,
+        badge: c.symbol,
+        badgeTone: c.code === 'IDR' || c.code === 'USD' ? 'emerald' : 'neutral',
+        description: c.zeroDecimal
+          ? `Zero-decimal (1 USD ≈ ${c.defaultRateFromUsd.toLocaleString('en-US')} ${c.code})`
+          : `1 USD ≈ ${c.defaultRateFromUsd} ${c.code}`,
+      })),
+    [],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +76,26 @@ export function NewModelModal({
 
   if (!open) return null;
 
+  const resetForm = () => {
+    setName('');
+    setId('');
+    setIdTouched(false);
+    setCurrency('USD');
+    setFxRateStr('1');
+    setError(null);
+  };
+
+  const handleClose = () => {
+    resetForm();
+    onClose();
+  };
+
+  const handleCurrencyChange = (nextCurrency: string) => {
+    setCurrency(nextCurrency);
+    setFxRateStr(String(getDefaultFxRate('USD', nextCurrency)));
+    setError(null);
+  };
+
   const handleNameChange = (nextName: string) => {
     setName(nextName);
     if (!idTouched) {
@@ -72,6 +110,11 @@ export function NewModelModal({
       setError('Model slug ID is required (lowercase letters, numbers, hyphens).');
       return;
     }
+    const parsedFxRate = Number(fxRateStr);
+    if (mode === 'template' && currency !== 'USD' && (!Number.isFinite(parsedFxRate) || parsedFxRate <= 0)) {
+      setError('FX Rate vs USD must be a finite number greater than 0.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -81,6 +124,8 @@ export function NewModelModal({
               id: cleanId,
               name: name.trim() || undefined,
               templateId: selectedTemplateId || undefined,
+              currency,
+              fxRate: currency !== 'USD' ? parsedFxRate : undefined,
             })
           : await api.duplicateModel(
               currentModelId,
@@ -88,9 +133,7 @@ export function NewModelModal({
               name.trim() || `${currentModelName} (Copy)`,
             );
       onCreated(created);
-      setName('');
-      setId('');
-      setIdTouched(false);
+      resetForm();
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create model');
@@ -125,7 +168,7 @@ export function NewModelModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="inline-flex items-center justify-center h-8 w-8 rounded-md border text-[var(--text-primary)] hover:opacity-80 cursor-pointer shrink-0"
             style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-strong)' }}
             aria-label="Close"
@@ -230,6 +273,43 @@ export function NewModelModal({
             </label>
           </div>
 
+          {mode === 'template' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="text-xs space-y-1">
+                <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>
+                  Model Currency
+                </span>
+                <EditorialSelect
+                  ariaLabel="Model Currency"
+                  value={currency}
+                  options={currencyOptions}
+                  onChange={handleCurrencyChange}
+                  size="md"
+                  className="w-full"
+                  menuWidth="trigger"
+                  searchable
+                />
+              </div>
+
+              {currency !== 'USD' && (
+                <label className="text-xs space-y-1">
+                  <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>
+                    FX Rate vs USD (1 USD = {currency})
+                  </span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={fxRateStr}
+                    onChange={(e) => setFxRateStr(e.target.value)}
+                    placeholder={String(getDefaultFxRate('USD', currency))}
+                    className="editorial-input font-mono-num w-full h-8 text-xs text-right"
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
           {error && (
             <div
               className="text-xs px-3 py-2 rounded border"
@@ -240,7 +320,7 @@ export function NewModelModal({
           )}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-            <button type="button" onClick={onClose} className="editorial-btn h-8 text-xs">
+            <button type="button" onClick={handleClose} className="editorial-btn h-8 text-xs">
               Cancel
             </button>
             <button type="submit" disabled={submitting} className="editorial-btn editorial-btn-primary h-8 text-xs">

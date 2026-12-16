@@ -32,5 +32,11 @@ export interface ModelRepository {
   saveRawYaml(id: string, yamlContent: string): Promise<BusinessModel>;
   delete(id: string): Promise<void>;
   listTemplates(): Promise<ModelTemplateInfo[]>;
-  createFromTemplate(templateId: string, newId: string, name?: string): Promise<BusinessModel>;
+  createFromTemplate(
+    templateId: string,
+    newId: string,
+    name?: string,
+    currency?: string,
+    fxRate?: number,
+  ): Promise<BusinessModel>;
 }

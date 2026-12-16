@@ -95,6 +95,14 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         newId: { type: 'string', pattern: '^[a-z0-9-]+$' },
         name: { type: 'string' },
+        currency: {
+          type: 'string',
+          description: 'Optional target ISO currency code (e.g., USD, IDR, EUR, GBP, SGD, AUD, JPY)',
+        },
+        fxRate: {
+          type: 'number',
+          description: 'Optional positive FX rate from template currency to target currency',
+        },
       },
       additionalProperties: false,
     },
@@ -398,6 +406,8 @@ async function executeTool(
         String(args.templateId ?? ''),
         String(args.newId ?? ''),
         typeof args.name === 'string' ? args.name : undefined,
+        typeof args.currency === 'string' ? args.currency : undefined,
+        typeof args.fxRate === 'number' ? args.fxRate : undefined,
       );
     }
     case 'evaluate_financial_model': {

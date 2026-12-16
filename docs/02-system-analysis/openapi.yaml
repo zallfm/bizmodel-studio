@@ -214,6 +214,36 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /api/v1/models/{id}/currency:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
+    post:
+      tags: [Models]
+      summary: Convert a financial model to a target currency (scaling monetary drivers or relabeling)
+      operationId: convertModelCurrency
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConvertCurrencyRequest"
+      responses:
+        "200":
+          description: Currency-converted model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessModelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/models/{id}/yaml:
     parameters:
       - name: id
@@ -1208,8 +1238,29 @@ components:
           type: string
         templateId:
           type: string
+        currency:
+          type: string
+          description: Optional target ISO 4217 currency code (e.g. USD, IDR, EUR, GBP, SGD, AUD, JPY)
+        fxRate:
+          type: number
+          description: Optional positive FX rate from source currency to target currency
         model:
           $ref: "#/components/schemas/BusinessModel"
+
+    ConvertCurrencyRequest:
+      type: object
+      required: [currency]
+      properties:
+        currency:
+          type: string
+          description: Target 3-letter uppercase ISO 4217 currency code (e.g. USD, IDR, EUR, GBP, SGD, AUD, JPY)
+        fxRate:
+          type: number
+          description: Optional positive FX rate from current model currency to target currency
+        scaleValues:
+          type: boolean
+          default: true
+          description: When true (default), scales all monetary fields; when false, updates metadata.currency only
 
     BusinessModel:
       type: object

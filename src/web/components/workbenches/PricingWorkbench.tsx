@@ -23,7 +23,13 @@ import type {
   VanWestendorpPoint,
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
-import { formatMoney, formatPct } from '../../utils/format.js';
+import {
+  formatCompactMoney,
+  formatMoney,
+  formatPct,
+  getDefaultFxRate,
+  isZeroDecimalCurrency,
+} from '../../utils/format.js';
 import { getCached, setCached } from '../../utils/view-cache.js';
 import { DataTable, type DataTableColumn } from '../ui/DataTable.js';
 
@@ -92,7 +98,7 @@ export function PricingWorkbench({
   useEffect(() => {
     setTiersDraft(model.pricing.tiers);
     setSurveyDraft(toSurveyDraftRows(model.pricing.vanWestendorpSurvey));
-  }, [model.metadata.id, model.metadata.updatedAt, toSurveyDraftRows]);
+  }, [model.metadata.id, model.metadata.currency, model.metadata.updatedAt, toSurveyDraftRows]);
 
   useEffect(() => {
     const cached = getCached<PricingAnalysisResult>(pricingCacheKey);
@@ -135,15 +141,20 @@ export function PricingWorkbench({
 
   const handleAddTier = () => {
     const idx = tiersDraft.length + 1;
+    const fxRate = getDefaultFxRate('USD', cur);
+    const scaleAmount = (usdAmount: number) =>
+      isZeroDecimalCurrency(cur)
+        ? Math.round(usdAmount * fxRate)
+        : Number((usdAmount * fxRate).toFixed(2));
     setTiersDraft((prev) => [
       ...prev,
       {
         id: `tier-${idx}-${Date.now().toString(36).slice(-3)}`,
         name: `Tier ${idx}`,
-        monthlyPrice: 99,
-        annualMonthlyEquivalent: 79,
+        monthlyPrice: scaleAmount(99),
+        annualMonthlyEquivalent: scaleAmount(79),
         customerMixPct: 0,
-        cogsPerUserMonthly: 10,
+        cogsPerUserMonthly: scaleAmount(10),
         expansionEligible: true,
         features: ['Core workspace'],
       },
@@ -636,7 +647,7 @@ export function PricingWorkbench({
                   domain={['dataMin', 'dataMax']}
                   padding={{ left: 20, right: 16 }}
                   tickMargin={6}
-                  tickFormatter={(v: number) => formatMoney(v, cur)}
+                  tickFormatter={(v: number) => formatCompactMoney(v, cur)}
                   tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
                 />
                 <YAxis

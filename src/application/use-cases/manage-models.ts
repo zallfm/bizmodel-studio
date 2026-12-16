@@ -5,8 +5,10 @@
 
 import {
   type BusinessModel,
+  type ConvertModelCurrencyOptions,
   ModelNotFoundError,
   ModelValidationError,
+  convertModelCurrency,
 } from '../../domain/index.js';
 import type {
   ModelRepository,
@@ -116,7 +118,26 @@ export class ManageModelsUseCase {
     templateId: string,
     newId: string,
     name?: string,
+    currency?: string,
+    fxRate?: number,
   ): Promise<BusinessModel> {
-    return this.modelRepo.createFromTemplate(templateId, newId, name);
+    return this.modelRepo.createFromTemplate(templateId, newId, name, currency, fxRate);
+  }
+
+  async convertCurrency(
+    id: string,
+    targetCurrency: string,
+    opts?: ConvertModelCurrencyOptions,
+  ): Promise<BusinessModel> {
+    const existing = await this.get(id);
+    const normalizedTarget = targetCurrency.trim().toUpperCase();
+    const converted = convertModelCurrency(existing, normalizedTarget, opts);
+    return this.modelRepo.save({
+      ...converted,
+      metadata: {
+        ...converted.metadata,
+        updatedAt: new Date().toISOString(),
+      },
+    });
   }
 }

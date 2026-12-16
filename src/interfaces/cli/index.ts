@@ -171,22 +171,64 @@ export function createCliProgram(): Command {
     .description('Scaffold a new model.yaml from a built-in vertical template')
     .option('-t, --template <templateId>', 'Template ID', 'b2b-saas-plg')
     .option('-n, --name <name>', 'Display name for the new model')
+    .option('-c, --currency <code>', 'Target ISO currency code (e.g. USD, IDR, EUR, GBP, SGD, AUD, JPY)')
+    .option('--fx-rate <num>', 'Custom FX rate from template currency to target currency')
     .option('--json', 'Output JSON')
-    .action(async (id: string, opts: { template: string; name?: string; json?: boolean }, cmd: Command) => {
-      const ctx = getCtxFromCommand(cmd);
-      const created = await ctx.manageModels.createFromTemplate(
-        opts.template,
-        id,
-        opts.name,
-      );
-      if (opts.json) {
-        printJson(created);
-        return;
-      }
-      process.stdout.write(
-        `Created model '${created.metadata.id}' (${created.metadata.name}) from template '${opts.template}' at ${join(ctx.modelsDir, created.metadata.id, 'model.yaml')}\n`,
-      );
-    });
+    .action(
+      async (
+        id: string,
+        opts: { template: string; name?: string; currency?: string; fxRate?: string; json?: boolean },
+        cmd: Command,
+      ) => {
+        const ctx = getCtxFromCommand(cmd);
+        const fxRate = opts.fxRate !== undefined ? Number(opts.fxRate) : undefined;
+        const created = await ctx.manageModels.createFromTemplate(
+          opts.template,
+          id,
+          opts.name,
+          opts.currency,
+          fxRate,
+        );
+        if (opts.json) {
+          printJson(created);
+          return;
+        }
+        process.stdout.write(
+          `Created model '${created.metadata.id}' (${created.metadata.name}) [${created.metadata.currency}] from template '${opts.template}' at ${join(ctx.modelsDir, created.metadata.id, 'model.yaml')}\n`,
+        );
+      },
+    );
+
+  // currency
+  program
+    .command('currency <id>')
+    .description('Convert a model to another currency (scaling monetary fields or relabeling)')
+    .requiredOption('--to <code>', 'Target 3-letter ISO currency code (e.g. IDR, USD, EUR)')
+    .option('--fx-rate <num>', 'Custom FX rate from current currency to target currency')
+    .option('--label-only', 'Update metadata.currency only without scaling monetary values')
+    .option('--json', 'Output JSON')
+    .action(
+      async (
+        id: string,
+        opts: { to: string; fxRate?: string; labelOnly?: boolean; json?: boolean },
+        cmd: Command,
+      ) => {
+        const ctx = getCtxFromCommand(cmd);
+        const fxRate = opts.fxRate !== undefined ? Number(opts.fxRate) : undefined;
+        const scaleValues = opts.labelOnly ? false : true;
+        const updated = await ctx.manageModels.convertCurrency(id, opts.to, {
+          fxRate,
+          scaleValues,
+        });
+        if (opts.json) {
+          printJson(updated);
+          return;
+        }
+        process.stdout.write(
+          `Converted model '${updated.metadata.id}' to ${updated.metadata.currency}${opts.labelOnly ? ' (label-only)' : ''}\n`,
+        );
+      },
+    );
 
   // list
   program

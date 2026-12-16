@@ -40,7 +40,7 @@ const THIN_BORDER: Partial<ExcelJS.Borders> = {
 };
 
 function getCurrencyFormat(currency: string): string {
-  switch (currency.toUpperCase()) {
+  switch (currency.trim().toUpperCase()) {
     case 'EUR':
       return '€#,##0.00;(€#,##0.00);"-"';
     case 'GBP':

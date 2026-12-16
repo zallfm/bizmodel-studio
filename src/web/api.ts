@@ -67,7 +67,15 @@ export interface CreateModelRequest {
   id: string;
   name?: string | undefined;
   templateId?: string | undefined;
+  currency?: string | undefined;
+  fxRate?: number | undefined;
   model?: BusinessModel | undefined;
+}
+
+export interface ConvertCurrencyRequest {
+  currency: string;
+  fxRate?: number | undefined;
+  scaleValues?: boolean | undefined;
 }
 
 export interface EvaluationResponse {
@@ -267,6 +275,21 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ newId, ...(name ? { name } : {}) }),
+      },
+    );
+    return unwrapModelEnvelope(res);
+  },
+
+  // 8b. POST /api/v1/models/{id}/currency
+  async convertModelCurrency(
+    id: string,
+    body: ConvertCurrencyRequest,
+  ): Promise<BusinessModel> {
+    const res = await requestJson<BusinessModelEnvelope | BusinessModel>(
+      `/api/v1/models/${encodeURIComponent(id)}/currency`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
       },
     );
     return unwrapModelEnvelope(res);

@@ -34,6 +34,7 @@ import {
 } from './components/DriverRail.js';
 import { HeaderBar, type ThemeMode } from './components/HeaderBar.js';
 import { AiCfoDrawer } from './components/modals/AiCfoDrawer.js';
+import { CurrencyModal } from './components/modals/CurrencyModal.js';
 import { NewModelModal } from './components/modals/NewModelModal.js';
 import { SkillsStudioModal } from './components/modals/SkillsStudioModal.js';
 import { BusinessCaseWorkbench } from './components/workbenches/BusinessCaseWorkbench.js';
@@ -124,6 +125,7 @@ export function App() {
 
   const [skills, setSkills] = useState<SkillDefinition[]>([]);
   const [newModelOpen, setNewModelOpen] = useState(false);
+  const [currencyModalOpen, setCurrencyModalOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [aiCfoOpen, setAiCfoOpen] = useState(false);
 
@@ -354,6 +356,20 @@ export function App() {
     await refreshModelsList(updated.metadata.id);
   };
 
+  const handleConvertCurrency = async (
+    currency: string,
+    fxRate: number | undefined,
+    scaleValues: boolean,
+  ) => {
+    if (!model) return;
+    const updated = await api.convertModelCurrency(model.metadata.id, {
+      currency,
+      fxRate,
+      scaleValues,
+    });
+    await handleModelRefreshed(updated);
+  };
+
   const handleApplyGoalSeekDriver = (driver: TornadoDriverKey, value: number) => {
     if (!model || !driverValues) return;
     const nextDrivers: DriverRailValues = { ...driverValues };
@@ -407,6 +423,8 @@ export function App() {
         onDeleteModel={handleDeleteCurrentModel}
         scenario={scenario}
         onChangeScenario={handleChangeScenario}
+        activeCurrency={model?.metadata.currency}
+        onOpenCurrency={model ? () => setCurrencyModalOpen(true) : undefined}
         driverRailOpen={driverRailOpen}
         onToggleDriverRail={() => setDriverRailOpen((p) => !p)}
         onOpenNewModel={() => setNewModelOpen(true)}
@@ -570,6 +588,16 @@ export function App() {
         onCreated={async (created) => {
           await refreshModelsList(created.metadata.id);
         }}
+      />
+
+      <CurrencyModal
+        open={currencyModalOpen}
+        modelId={model?.metadata.id ?? ''}
+        modelName={model?.metadata.name ?? ''}
+        currentCurrency={model?.metadata.currency ?? 'USD'}
+        currentEndingArr={projection?.metrics.endingArr}
+        onClose={() => setCurrencyModalOpen(false)}
+        onConvert={handleConvertCurrency}
       />
 
       <SkillsStudioModal

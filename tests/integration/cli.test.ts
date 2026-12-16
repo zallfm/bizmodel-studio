@@ -74,6 +74,20 @@ describe('CLI Integration Tests', () => {
 
     const lintFail = await runCli(['lint', 'b2b-saas-plg', '--fail-under', '101'], modelsDir, skillsDir);
     expect(lintFail.exitCode).toBe(1);
+
+    const initIdr = await runCli(
+      ['init', 'cli-idr-saas', '--template', 'b2b-saas-plg', '--currency', 'IDR', '--json'],
+      modelsDir,
+      skillsDir,
+    );
+    expect(initIdr.exitCode).toBe(0);
+    expect(JSON.parse(initIdr.stdout).metadata.currency).toBe('IDR');
+    expect(JSON.parse(initIdr.stdout).financials.cac).toBe(480 * 16_000);
+
+    const convUsd = await runCli(['currency', 'cli-idr-saas', '--to', 'USD', '--json'], modelsDir, skillsDir);
+    expect(convUsd.exitCode).toBe(0);
+    expect(JSON.parse(convUsd.stdout).metadata.currency).toBe('USD');
+    expect(JSON.parse(convUsd.stdout).financials.cac).toBe(480);
   });
 
   it('runs simulate, tornado, matrix, goalseek, pricing, case, lean, export, skills, and ai', async () => {

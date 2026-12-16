@@ -5,7 +5,11 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../../../composition-root.js';
-import { type BusinessModel, ModelValidationError } from '../../../domain/index.js';
+import {
+  type BusinessModel,
+  ModelValidationError,
+  convertModelCurrency,
+} from '../../../domain/index.js';
 import {
   assertValidSlug,
   validateBusinessModel,
@@ -46,6 +50,8 @@ export async function registerModelRoutes(
       id?: string;
       name?: string;
       templateId?: string;
+      currency?: string;
+      fxRate?: number;
       model?: unknown;
     };
   }>('/api/v1/models', async (request, reply) => {
@@ -56,7 +62,7 @@ export async function registerModelRoutes(
     if (body.model !== undefined) {
       const parsed = validateBusinessModel(body.model);
       const now = new Date().toISOString();
-      created = await ctx.manageModels.create({
+      let candidate: BusinessModel = {
         ...parsed,
         metadata: {
           ...parsed.metadata,
@@ -65,10 +71,30 @@ export async function registerModelRoutes(
           createdAt: parsed.metadata.createdAt || now,
           updatedAt: now,
         },
-      });
+      };
+      if (body.currency !== undefined) {
+        if (typeof body.currency !== 'string') {
+          throw new ModelValidationError('Field "currency" must be a string');
+        }
+        const targetCurrency = body.currency.trim().toUpperCase();
+        if (
+          !targetCurrency ||
+          targetCurrency !== candidate.metadata.currency.trim().toUpperCase()
+        ) {
+          candidate = convertModelCurrency(candidate, targetCurrency, { fxRate: body.fxRate });
+        }
+      }
+      created = await ctx.manageModels.create(candidate);
     } else {
-      const templateId = body.templateId && body.templateId.trim() ? body.templateId.trim() : 'b2b-saas-plg';
-      created = await ctx.manageModels.createFromTemplate(templateId, id, body.name);
+      const templateId =
+        body.templateId && body.templateId.trim() ? body.templateId.trim() : 'b2b-saas-plg';
+      created = await ctx.manageModels.createFromTemplate(
+        templateId,
+        id,
+        body.name,
+        body.currency,
+        body.fxRate,
+      );
     }
 
     return reply.status(201).send({
@@ -116,6 +142,25 @@ export async function registerModelRoutes(
       id: duplicated.metadata.id,
       model: duplicated,
     });
+  });
+
+  app.post<{
+    Params: { id: string };
+    Body: { currency?: string; fxRate?: number; scaleValues?: boolean };
+  }>('/api/v1/models/:id/currency', async (request) => {
+    const id = assertValidSlug(request.params.id, 'model');
+    const body = request.body ?? {};
+    if (typeof body.currency !== 'string' || body.currency.trim().length === 0) {
+      throw new ModelValidationError('Request body must include non-empty string field "currency"');
+    }
+    if (body.scaleValues !== undefined && typeof body.scaleValues !== 'boolean') {
+      throw new ModelValidationError('Field "scaleValues" must be a boolean');
+    }
+    const updated = await ctx.manageModels.convertCurrency(id, body.currency, {
+      fxRate: body.fxRate,
+      scaleValues: body.scaleValues,
+    });
+    return { id: updated.metadata.id, model: updated };
   });
 
   app.get<{ Params: { id: string } }>('/api/v1/models/:id/yaml', async (request) => {

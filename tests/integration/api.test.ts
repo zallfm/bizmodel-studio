@@ -50,7 +50,7 @@ describe('HTTP REST API Integration Tests', () => {
 
     const docsJson = await app.inject({ method: 'GET', url: '/docs/json' });
     expect(docsJson.statusCode).toBe(200);
-    expect(Object.keys(docsJson.json().paths)).toHaveLength(27);
+    expect(Object.keys(docsJson.json().paths)).toHaveLength(28);
 
     const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
     expect(tpl.statusCode).toBe(200);
@@ -138,6 +138,66 @@ describe('HTTP REST API Integration Tests', () => {
     expect(del2.statusCode).toBe(200);
     const missing = await app.inject({ method: 'GET', url: '/api/v1/models/acme-test' });
     expect(missing.statusCode).toBe(404);
+  });
+
+  it('supports multi-currency template creation and POST /api/v1/models/:id/currency USD <-> IDR', async () => {
+    const createdIdr = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: {
+        id: 'acme-idr',
+        name: 'Acme IDR SaaS',
+        templateId: 'b2b-saas-plg',
+        currency: 'IDR',
+      },
+    });
+    expect(createdIdr.statusCode).toBe(201);
+    expect(createdIdr.json().model.metadata.currency).toBe('IDR');
+    expect(createdIdr.json().model.financials.cac).toBe(480 * 16_000);
+    expect(createdIdr.json().model.pricing.tiers[0].monthlyPrice).toBe(69 * 16_000);
+
+    // Convert IDR -> USD
+    const toUsd = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/acme-idr/currency',
+      payload: { currency: 'USD' },
+    });
+    expect(toUsd.statusCode).toBe(200);
+    expect(toUsd.json().id).toBe('acme-idr');
+    expect(toUsd.json().model.metadata.currency).toBe('USD');
+    expect(toUsd.json().model.financials.cac).toBe(480);
+    expect(toUsd.json().model.pricing.tiers[0].monthlyPrice).toBe(69);
+
+    // Convert USD -> IDR
+    const toIdr = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/acme-idr/currency',
+      payload: { currency: 'IDR' },
+    });
+    expect(toIdr.statusCode).toBe(200);
+    expect(toIdr.json().model.metadata.currency).toBe('IDR');
+    expect(toIdr.json().model.financials.cac).toBe(480 * 16_000);
+
+    // Label-only currency change
+    const labelOnly = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/acme-idr/currency',
+      payload: { currency: 'SGD', scaleValues: false },
+    });
+    expect(labelOnly.statusCode).toBe(200);
+    expect(labelOnly.json().model.metadata.currency).toBe('SGD');
+    expect(labelOnly.json().model.financials.cac).toBe(480 * 16_000);
+
+    // Invalid currency -> 400
+    const badCurrency = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/acme-idr/currency',
+      payload: { currency: 'INVALID' },
+    });
+    expect(badCurrency.statusCode).toBe(400);
+
+    const del = await app.inject({ method: 'DELETE', url: '/api/v1/models/acme-idr' });
+    expect(del.statusCode).toBe(200);
   });
 
   it('evaluates projections, scenarios, linter, simulations, pricing, business case, lean, actuals, and exports', async () => {

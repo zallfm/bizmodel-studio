@@ -570,7 +570,7 @@ export function BusinessCaseWorkbench({
               Cumulative Discounted Cash Flow Curve
             </h2>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Annual net cash flows vs. cumulative discounted value (payback crossover at $0)
+              Annual net cash flows vs. cumulative discounted value (payback crossover at {formatMoney(0, cur)})
             </p>
           </div>
 

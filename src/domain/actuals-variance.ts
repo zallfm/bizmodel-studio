@@ -88,10 +88,51 @@ function parseRequiredNumber(
   rowIndex: number,
 ): number {
   const raw = row[idx];
-  if (raw === undefined || raw === '') {
+  if (raw === undefined || raw.trim() === '') {
     throw new ModelValidationError(`Missing value for '${colName}' at CSV row ${rowIndex + 2}`);
   }
-  const cleaned = raw.replace(/[$,%]/g, '');
+
+  const isIdrOrRp = /\b(?:rp|idr)\b|rp(?=\s*[-+\d])/i.test(raw);
+  let cleaned = raw
+    .replace(/\b(?:IDR|USD|EUR|GBP|SGD|AUD|JPY)\b/gi, '')
+    .replace(/rp/gi, '')
+    .replace(/S\$|A\$/g, '')
+    .replace(/[$€£¥%\s]/g, '');
+
+  if (cleaned === '') {
+    throw new ModelValidationError(
+      `Invalid numeric value '${raw}' for '${colName}' at CSV row ${rowIndex + 2}`,
+    );
+  }
+
+  const hasDot = cleaned.includes('.');
+  const hasComma = cleaned.includes(',');
+
+  if (hasDot && hasComma) {
+    const lastDot = cleaned.lastIndexOf('.');
+    const lastComma = cleaned.lastIndexOf(',');
+    if (lastComma > lastDot) {
+      // Indonesian / European style: 1.500.000,50
+      cleaned = cleaned.replace(/\./g, '').replace(/,/g, '.');
+    } else {
+      // US style: 1,500,000.50
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasDot) {
+    const dotCount = (cleaned.match(/\./g) ?? []).length;
+    if (dotCount >= 2) {
+      if (/^[+-]?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+        cleaned = cleaned.replace(/\./g, '');
+      }
+    } else if (isIdrOrRp && /^[+-]?[1-9]\d{0,2}\.\d{3}$/.test(cleaned)) {
+      // Indonesian single thousand-dot notation with Rp/IDR prefix (e.g. Rp 500.000)
+      cleaned = cleaned.replace(/\./g, '');
+    }
+  } else if (hasComma) {
+    // US thousand-comma formatting (e.g. Rp 1,500,000 or $8,000)
+    cleaned = cleaned.replace(/,/g, '');
+  }
+
   const num = Number(cleaned);
   if (!Number.isFinite(num)) {
     throw new ModelValidationError(

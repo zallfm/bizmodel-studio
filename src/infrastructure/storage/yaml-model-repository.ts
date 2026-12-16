@@ -18,6 +18,7 @@ import {
   ModelValidationError,
   type MonthlyActual,
   type VanWestendorpPoint,
+  convertModelCurrency,
   parseActualsCsv,
   parseVanWestendorpCsv,
 } from '../../domain/index.js';
@@ -225,6 +226,8 @@ export class YamlModelRepository implements ModelRepository {
     templateId: string,
     newId: string,
     name?: string,
+    currency?: string,
+    fxRate?: number,
   ): Promise<BusinessModel> {
     assertValidSlug(newId, 'model');
     const existing = await this.getById(newId);
@@ -243,7 +246,7 @@ export class YamlModelRepository implements ModelRepository {
     }
 
     const now = new Date().toISOString();
-    const created: BusinessModel = {
+    let created: BusinessModel = {
       ...template,
       metadata: {
         ...template.metadata,
@@ -253,6 +256,16 @@ export class YamlModelRepository implements ModelRepository {
         updatedAt: now,
       },
     };
+
+    if (currency !== undefined) {
+      const normalizedCurrency = currency.trim().toUpperCase();
+      if (
+        !normalizedCurrency ||
+        normalizedCurrency !== created.metadata.currency.trim().toUpperCase()
+      ) {
+        created = convertModelCurrency(created, normalizedCurrency, { fxRate });
+      }
+    }
 
     return this.save(created);
   }

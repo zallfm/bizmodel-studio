@@ -181,13 +181,15 @@ export function RiskSimulationWorkbench({
   const [gsLoading, setGsLoading] = useState(false);
   const [gsApplied, setGsApplied] = useState(false);
 
-  // Smart Goal-Seek Target Sync on model or metric change (never clobbers manual typing)
+  // Smart Goal-Seek Target Sync on model, currency, updatedAt, or metric change (never clobbers manual typing)
   const lastGoalKeyRef = useRef<string>(
-    projection.modelId === model.metadata.id ? `${model.metadata.id}:endingArr` : '',
+    projection.modelId === model.metadata.id
+      ? `${model.metadata.id}:${model.metadata.currency}:${model.metadata.updatedAt}:endingArr`
+      : '',
   );
   useEffect(() => {
     if (projection.modelId !== model.metadata.id) return;
-    const targetGoalKey = `${model.metadata.id}:${gsMetric}`;
+    const targetGoalKey = `${model.metadata.id}:${model.metadata.currency}:${model.metadata.updatedAt}:${gsMetric}`;
     if (lastGoalKeyRef.current !== targetGoalKey) {
       lastGoalKeyRef.current = targetGoalKey;
       setGsTargetValue(computeDefaultGoalSeekTarget(gsMetric, projection));
@@ -195,7 +197,7 @@ export function RiskSimulationWorkbench({
       setGsError(null);
       setGsApplied(false);
     }
-  }, [model.metadata.id, gsMetric, projection]);
+  }, [model.metadata.id, model.metadata.currency, model.metadata.updatedAt, gsMetric, projection]);
 
   const runMc = async () => {
     setMcLoading(true);

@@ -10,6 +10,7 @@
  */
 
 import { evaluateBusinessCase } from './business-case-engine.js';
+import { CURRENCY_META, type SupportedCurrency, isZeroDecimalCurrency } from './currency.js';
 import { evaluateLeanAccounting } from './lean-accounting-engine.js';
 import { lintModel } from './model-linter.js';
 import { analyzePricing } from './pricing-engine.js';
@@ -32,23 +33,15 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-const CURRENCY_PREFIXES: Record<string, string> = {
-  USD: '$',
-  EUR: '€',
-  GBP: '£',
-  IDR: 'Rp ',
-  SGD: 'S$',
-  AUD: 'A$',
-  JPY: '¥',
-};
-
 function fmtMoney(val: number, currency: string): string {
   const sign = val < 0 ? '-' : '';
   const code = currency.trim().toUpperCase();
-  const prefix = CURRENCY_PREFIXES[code] ?? `${currency} `;
+  const meta = CURRENCY_META[code as SupportedCurrency];
+  const prefix = meta ? meta.symbol : `${code || currency} `;
+  const maxDigits = isZeroDecimalCurrency(code) ? 0 : 2;
   return `${sign}${prefix}${Math.abs(val).toLocaleString('en-US', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: maxDigits,
   })}`;
 }
 
@@ -68,7 +61,7 @@ export function exportBoardMemoMarkdown(
     `# Board Financial Memo: ${model.metadata.name}`,
     '',
     `- **Model ID**: \`${model.metadata.id}\``,
-    `- **Stage**: ${model.metadata.stage} | **Industry**: ${model.metadata.industry} | **Scenario**: ${projection.scenario.toUpperCase()}`,
+    `- **Stage**: ${model.metadata.stage} | **Industry**: ${model.metadata.industry} | **Currency**: ${cur} | **Scenario**: ${projection.scenario.toUpperCase()}`,
     `- **Lint Health**: **${report.score}/100 (Grade ${report.grade} — ${report.status})**`,
     '',
     '## Executive Summary & Board KPIs',
@@ -169,7 +162,7 @@ export function exportStandaloneHtmlReport(
 </head>
 <body>
   <h1>${escapeHtml(model.metadata.name)}</h1>
-  <div class="meta">ID: ${escapeHtml(model.metadata.id)} | Scenario: ${escapeHtml(projection.scenario.toUpperCase())} | Lint: ${report.score}/100 (${report.grade} — ${report.status}) | Runway: ${escapeHtml(runwayLabel)}</div>
+  <div class="meta">ID: ${escapeHtml(model.metadata.id)} | Currency: ${escapeHtml(cur)} | Scenario: ${escapeHtml(projection.scenario.toUpperCase())} | Lint: ${report.score}/100 (${report.grade} — ${report.status}) | Runway: ${escapeHtml(runwayLabel)}</div>
   <div class="grid">
     <div class="card"><div class="label">Ending ARR</div><div class="value">${escapeHtml(fmtMoney(m.endingArr, cur))}</div></div>
     <div class="card"><div class="label">Ending Cash</div><div class="value">${escapeHtml(fmtMoney(projection.endingCash, cur))}</div><div class="sub">Runway: ${escapeHtml(runwayLabel)}</div></div>
@@ -265,6 +258,7 @@ export function exportCsvPack(
   const summaryRows = [
     'metric,value',
     `modelId,${model.metadata.id}`,
+    `currency,${model.metadata.currency}`,
     `scenario,${projection.scenario}`,
     `endingArr,${m.endingArr}`,
     `endingMrr,${m.endingMrr}`,
