@@ -365,6 +365,7 @@ export function exportDriverMermaidGraph(
 ): string {
   const tornadoItems = tornado ?? runTornadoSensitivity(model);
   const topDriver = tornadoItems[0];
+  const cur = model.metadata.currency;
 
   const lines: string[] = [
     'flowchart LR',
@@ -377,7 +378,7 @@ export function exportDriverMermaidGraph(
     `  COHORT --> DEF["Deferred Revenue (${model.financials.annualBillingSharePct}% Annual)"]`,
     `  MRR --> GP["Gross Profit (${100 - model.financials.cogsPctOfRevenue}% Target Margin)"]`,
     `  HC["Headcount (${model.headcount.roles.length} Roles)"] --> OPEX["Department OpEx (R&D, S&M, G&A)"]`,
-    `  CAC["CAC (${model.financials.cac})"] --> OPEX`,
+    `  CAC["CAC (${fmtMoney(model.financials.cac, cur)})"] --> OPEX`,
     `  GP --> EBITDA["EBITDA & Operating Cash Flow"]`,
     `  OPEX --> EBITDA`,
     `  DEF --> OCF["Operating Cash Flow"]`,
@@ -388,7 +389,7 @@ export function exportDriverMermaidGraph(
 
   if (topDriver) {
     lines.push(
-      `  TOP["#1 Sensitivity: ${topDriver.label} (Swing ${topDriver.absSwing})"] -.-> MRR`,
+      `  TOP["#1 Sensitivity: ${topDriver.label} (Swing ${fmtMoney(topDriver.absSwing, cur)})"] -.-> MRR`,
     );
   }
 

@@ -66,6 +66,11 @@ describe('Exporters, SKILL.md Registry, and AI Prompts', () => {
     const mermaid = exportDriverMermaidGraph(model, tornado);
     expect(mermaid).toContain('flowchart LR');
     expect(mermaid).toContain('36-Month Cohort Engine');
+    expect(mermaid).toContain('$');
+
+    const mermaidIdr = exportDriverMermaidGraph(idrModel, tornado);
+    expect(mermaidIdr).toContain('Rp ');
+    expect(mermaidIdr).not.toContain('$');
   });
 
   it('round-trips SKILL.md YAML frontmatter and enforces composeSkillsPromptBlock char budget', () => {

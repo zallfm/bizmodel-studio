@@ -34,6 +34,7 @@ import {
   type DataTableColumn,
   type DataTableFilterGroup,
 } from '../ui/DataTable.js';
+import { MermaidDiagramViewer } from '../ui/MermaidDiagramViewer.js';
 
 export interface YamlScenariosWorkbenchProps {
   model: BusinessModel;
@@ -650,12 +651,26 @@ export function YamlScenariosWorkbench({
             </div>
           </div>
 
-          <pre
-            className="editorial-input font-mono-num flex-1 min-h-[340px] max-h-[420px] overflow-auto p-3 text-xs whitespace-pre-wrap"
-            style={{ backgroundColor: 'var(--bg-subtle)' }}
-          >
-            {exportLoading ? 'Generating export...' : activeContent || 'Select an export format above.'}
-          </pre>
+          {exportLoading ? (
+            <div
+              className="editorial-input font-mono-num flex-1 min-h-[340px] max-h-[420px] flex items-center justify-center p-3 text-xs"
+              style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+            >
+              Generating export...
+            </div>
+          ) : exportFormat === 'mermaid' && activeContent ? (
+            <MermaidDiagramViewer
+              code={activeContent}
+              filename={`${model.metadata.id}-${scenario}-driver-graph.svg`}
+            />
+          ) : (
+            <pre
+              className="editorial-input font-mono-num flex-1 min-h-[340px] max-h-[420px] overflow-auto p-3 text-xs whitespace-pre-wrap"
+              style={{ backgroundColor: 'var(--bg-subtle)' }}
+            >
+              {activeContent || 'Select an export format above.'}
+            </pre>
+          )}
         </div>
       </section>
     </div>
