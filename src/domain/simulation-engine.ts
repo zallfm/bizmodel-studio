@@ -19,6 +19,7 @@ import type {
   GoalSeekTargetMetric,
   HistogramBin,
   MonteCarloResult,
+  MonthlyMonteCarloFanPoint,
   PercentileSummary,
   ProjectionResult,
   ScenarioName,
@@ -221,10 +222,13 @@ export function runMonteCarlo(
   const rng = createSeededRng(seed);
   const unc = model.uncertainties;
 
+  const horizonMonths = Math.max(1, Math.floor(model.financials.horizonMonths || 36));
   const arrValues: number[] = [];
   const cashValues: number[] = [];
   const ltvToCacValues: number[] = [];
   const runwayValues: number[] = [];
+  const monthlyArrSamples: number[][] = Array.from({ length: horizonMonths }, () => []);
+  const monthlyCashSamples: number[][] = Array.from({ length: horizonMonths }, () => []);
   let cashOutCount = 0;
   let breakEvenCount = 0;
 
@@ -270,12 +274,40 @@ export function runMonteCarlo(
     cashValues.push(res.endingCash);
     ltvToCacValues.push(res.metrics.ltvToCac);
     runwayValues.push(res.runwayMonths ?? res.horizonMonths * 2);
+    for (let mIdx = 0; mIdx < res.monthlyRows.length; mIdx += 1) {
+      const row = res.monthlyRows[mIdx];
+      if (row) {
+        monthlyArrSamples[mIdx]?.push(row.arr);
+        monthlyCashSamples[mIdx]?.push(row.endingCash);
+      }
+    }
     if (res.cashOutMonth !== null) {
       cashOutCount += 1;
     }
     if (res.breakEvenMonth !== null) {
       breakEvenCount += 1;
     }
+  }
+
+  const monthlyFan: MonthlyMonteCarloFanPoint[] = [];
+  for (let mIdx = 0; mIdx < horizonMonths; mIdx += 1) {
+    const arrSorted = (monthlyArrSamples[mIdx] ?? []).sort((a, b) => a - b);
+    const cashSorted = (monthlyCashSamples[mIdx] ?? []).sort((a, b) => a - b);
+    const arrP10 = roundCents(percentile(arrSorted, 10));
+    const arrP50 = Math.max(arrP10, roundCents(percentile(arrSorted, 50)));
+    const arrP90 = Math.max(arrP50, roundCents(percentile(arrSorted, 90)));
+    const cashP10 = roundCents(percentile(cashSorted, 10));
+    const cashP50 = Math.max(cashP10, roundCents(percentile(cashSorted, 50)));
+    const cashP90 = Math.max(cashP50, roundCents(percentile(cashSorted, 90)));
+    monthlyFan.push({
+      month: mIdx + 1,
+      arrP10,
+      arrP50,
+      arrP90,
+      cashP10,
+      cashP50,
+      cashP90,
+    });
   }
 
   return {
@@ -290,6 +322,7 @@ export function runMonteCarlo(
     breakEvenProbabilityPct: roundCents((breakEvenCount / iterations) * 100),
     arrHistogram: buildHistogram(arrValues, 10),
     cashHistogram: buildHistogram(cashValues, 10),
+    monthlyFan,
   };
 }
 

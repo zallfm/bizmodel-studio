@@ -32,9 +32,21 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const CURRENCY_PREFIXES: Record<string, string> = {
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  IDR: 'Rp ',
+  SGD: 'S$',
+  AUD: 'A$',
+  JPY: '¥',
+};
+
 function fmtMoney(val: number, currency: string): string {
   const sign = val < 0 ? '-' : '';
-  return `${sign}${currency} ${Math.abs(val).toLocaleString('en-US', {
+  const code = currency.trim().toUpperCase();
+  const prefix = CURRENCY_PREFIXES[code] ?? `${currency} `;
+  return `${sign}${prefix}${Math.abs(val).toLocaleString('en-US', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   })}`;
@@ -72,7 +84,7 @@ export function exportBoardMemoMarkdown(
     `| Rule of 40 | ${m.ruleOf40}% | Target >= 40% |`,
     `| Burn Multiple | ${m.burnMultiple}x | Target <= 2.5x |`,
     `| Magic Number | ${m.magicNumber} | S&M efficiency |`,
-    `| Ending Cash | ${fmtMoney(projection.endingCash, cur)} | Runway: ${projection.runwayMonths ?? 'Self-sustaining'} mo |`,
+    `| Ending Cash | ${fmtMoney(projection.endingCash, cur)} | Runway: ${projection.runwayMonths !== null ? `${projection.runwayMonths} mo` : 'Self-sustaining'} |`,
     `| Break-Even Month | ${projection.breakEvenMonth ?? 'Not in horizon'} | Cash-out cliff: ${projection.cashOutMonth ?? 'None'} |`,
     `| Cumulative Dilution | ${m.totalEquityDilutionPct}% | Fundraising: ${fmtMoney(projection.totalFundraising, cur)} |`,
     '',
@@ -131,6 +143,9 @@ export function exportStandaloneHtmlReport(
           )
           .join('')}</ul>`;
 
+  const runwayLabel =
+    projection.runwayMonths !== null ? `${projection.runwayMonths} mo` : 'Self-sustaining';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -144,6 +159,7 @@ export function exportStandaloneHtmlReport(
     .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem; background: #f8fafc; }
     .label { font-size: 0.75rem; text-transform: uppercase; color: #64748b; }
     .value { font-size: 1.35rem; font-weight: 700; margin-top: 0.25rem; }
+    .sub { font-size: 0.78rem; color: #64748b; margin-top: 0.2rem; }
     table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; }
     th, td { border-bottom: 1px solid #e2e8f0; padding: 0.6rem 0.75rem; text-align: right; font-size: 0.9rem; }
     th:first-child, td:first-child { text-align: left; }
@@ -153,10 +169,10 @@ export function exportStandaloneHtmlReport(
 </head>
 <body>
   <h1>${escapeHtml(model.metadata.name)}</h1>
-  <div class="meta">ID: ${escapeHtml(model.metadata.id)} | Scenario: ${escapeHtml(projection.scenario.toUpperCase())} | Lint: ${report.score}/100 (${report.grade} — ${report.status})</div>
+  <div class="meta">ID: ${escapeHtml(model.metadata.id)} | Scenario: ${escapeHtml(projection.scenario.toUpperCase())} | Lint: ${report.score}/100 (${report.grade} — ${report.status}) | Runway: ${escapeHtml(runwayLabel)}</div>
   <div class="grid">
     <div class="card"><div class="label">Ending ARR</div><div class="value">${escapeHtml(fmtMoney(m.endingArr, cur))}</div></div>
-    <div class="card"><div class="label">Ending Cash</div><div class="value">${escapeHtml(fmtMoney(projection.endingCash, cur))}</div></div>
+    <div class="card"><div class="label">Ending Cash</div><div class="value">${escapeHtml(fmtMoney(projection.endingCash, cur))}</div><div class="sub">Runway: ${escapeHtml(runwayLabel)}</div></div>
     <div class="card"><div class="label">LTV : CAC</div><div class="value">${m.ltvToCac}x</div></div>
     <div class="card"><div class="label">Rule of 40</div><div class="value">${m.ruleOf40}%</div></div>
   </div>

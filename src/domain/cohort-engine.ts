@@ -10,6 +10,8 @@ import type { CohortRetentionRow, CohortRow } from './types.js';
 export interface CohortEngineInput {
   horizonMonths: number;
   initialCustomers: number;
+  initialMrr?: number | undefined;
+  startMonthOffset?: number | undefined;
   monthlyNewCustomers: number;
   monthlyCustomerGrowthRatePct: number;
   monthlyLogoChurnRatePct: number;
@@ -52,6 +54,7 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function runCohortEngine(input: CohortEngineInput): CohortEngineOutput {
   const horizonMonths = Math.max(1, Math.floor(input.horizonMonths));
+  const startMonthOffset = Math.max(0, Math.floor(input.startMonthOffset ?? 0));
   const churnRate = clamp(input.monthlyLogoChurnRatePct / 100, 0, 1);
   const expansionRate = Math.max(0, input.monthlyExpansionRatePct / 100);
   const contractionRate = clamp(input.monthlyContractionRatePct / 100, 0, 1);
@@ -64,12 +67,15 @@ export function runCohortEngine(input: CohortEngineInput): CohortEngineOutput {
   const tranches: AnnualTranche[] = [];
 
   let prevEndingCustomers = Math.max(0, input.initialCustomers);
-  let prevEndingMrr = roundCents(prevEndingCustomers * arpa);
+  let prevEndingMrr =
+    input.initialMrr !== undefined
+      ? roundCents(Math.max(0, input.initialMrr))
+      : roundCents(prevEndingCustomers * arpa);
   let prevDeferredRevenue = 0;
 
-  if (prevEndingCustomers > 0) {
+  if (prevEndingCustomers > 0 || prevEndingMrr > 0) {
     activeCohorts.push({
-      cohortMonth: 0,
+      cohortMonth: startMonthOffset,
       initialCustomers: prevEndingCustomers,
       initialMrr: prevEndingMrr,
       customers: prevEndingCustomers,
@@ -82,7 +88,8 @@ export function runCohortEngine(input: CohortEngineInput): CohortEngineOutput {
   let totalCashCollected = 0;
   let totalRecognizedRevenue = 0;
 
-  for (let m = 1; m <= horizonMonths; m += 1) {
+  for (let step = 1; step <= horizonMonths; step += 1) {
+    const m = startMonthOffset + step;
     const beginningCustomers = prevEndingCustomers;
     const beginningMrr = prevEndingMrr;
 
@@ -227,10 +234,10 @@ export function runCohortEngine(input: CohortEngineInput): CohortEngineOutput {
     prevDeferredRevenue = endingDeferredRevenue;
   }
 
-  // 13-column Retention Matrix (M0..M12) for acquired cohorts (cohortMonth >= 1)
+  // 13-column Retention Matrix (M0..M12) for acquired cohorts (cohortMonth > startMonthOffset)
   const retentionMatrix: CohortRetentionRow[] = [];
   for (const cohort of activeCohorts) {
-    if (cohort.cohortMonth === 0) continue;
+    if (cohort.cohortMonth === startMonthOffset) continue;
     const retentionPcts: (number | null)[] = [];
     for (let age = 0; age <= 12; age += 1) {
       const histVal = cohort.mrrHistory[age];

@@ -1,17 +1,21 @@
 /**
  * Integrated 36-Month Financial Projection Engine.
- * Combines Pricing, Cohorts, Headcount, Fundraising, OpEx, Cash Flow, and SaaS Board Metrics.
+ * Combines Pricing, Cohorts, Headcount, Fundraising/CapTable, OpEx, Cash Flow, and SaaS Board Metrics.
  * Zero external dependencies — pure TypeScript only.
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
+import { evaluateCapTable } from './cap-table-engine.js';
 import { runCohortEngine } from './cohort-engine.js';
 import { roundCents } from './financial-math.js';
 import { calculateMonthlyPayroll } from './headcount-engine.js';
 import { analyzeTierPricing } from './pricing-engine.js';
 import type {
   BusinessModel,
+  CohortRetentionRow,
+  CohortRow,
   DriverOverrides,
+  MonthlyActual,
   MonthlyFinancialRow,
   ProjectionResult,
   SaasBoardMetrics,
@@ -25,6 +29,65 @@ export interface EvaluateModelOptions {
 }
 
 /**
+ * Returns a pure clone of `model` with any live `DriverOverrides` applied across
+ * financials, pricing, and business case parameters.
+ */
+export function applyDriverOverrides(
+  model: BusinessModel,
+  overrides?: DriverOverrides,
+): BusinessModel {
+  if (!overrides) {
+    return model;
+  }
+  return {
+    ...model,
+    financials: {
+      ...model.financials,
+      initialCash: overrides.initialCash ?? model.financials.initialCash,
+      monthlyNewCustomers: overrides.monthlyNewCustomers ?? model.financials.monthlyNewCustomers,
+      monthlyCustomerGrowthRatePct:
+        overrides.monthlyCustomerGrowthRatePct ?? model.financials.monthlyCustomerGrowthRatePct,
+      monthlyLogoChurnRatePct:
+        overrides.monthlyLogoChurnRatePct ?? model.financials.monthlyLogoChurnRatePct,
+      monthlyExpansionRatePct:
+        overrides.monthlyExpansionRatePct ?? model.financials.monthlyExpansionRatePct,
+      monthlyContractionRatePct:
+        overrides.monthlyContractionRatePct ?? model.financials.monthlyContractionRatePct,
+      cac: overrides.cac ?? model.financials.cac,
+      cogsPctOfRevenue: overrides.cogsPctOfRevenue ?? model.financials.cogsPctOfRevenue,
+      fixedMonthlyOpex: overrides.fixedMonthlyOpex ?? model.financials.fixedMonthlyOpex,
+      annualBillingSharePct:
+        overrides.annualBillingSharePct ?? model.financials.annualBillingSharePct,
+      waccPct: overrides.discountRatePct ?? model.financials.waccPct,
+    },
+    pricing: {
+      ...model.pricing,
+      priceMultiplier: overrides.priceMultiplier ?? model.pricing.priceMultiplier,
+    },
+    businessCase: {
+      ...model.businessCase,
+      discountRatePct: overrides.discountRatePct ?? model.businessCase.discountRatePct,
+    },
+  };
+}
+
+function allocateActualOpex(
+  totalOpex: number,
+  plannedRd: number,
+  plannedSm: number,
+  plannedGa: number,
+): { rdOpex: number; smOpex: number; gaOpex: number } {
+  const plannedSum = plannedRd + plannedSm + plannedGa;
+  if (plannedSum <= 0) {
+    return { rdOpex: 0, smOpex: 0, gaOpex: roundCents(totalOpex) };
+  }
+  const rdOpex = roundCents(totalOpex * (plannedRd / plannedSum));
+  const smOpex = roundCents(totalOpex * (plannedSm / plannedSum));
+  const gaOpex = roundCents(totalOpex - rdOpex - smOpex);
+  return { rdOpex, smOpex, gaOpex };
+}
+
+/**
  * Evaluates a BusinessModel over its configured horizon (default 36 months)
  * for a given scenario and optional live driver overrides.
  */
@@ -32,117 +95,134 @@ export function evaluateModel(
   model: BusinessModel,
   options?: EvaluateModelOptions,
 ): ProjectionResult {
+  const effectiveModel = applyDriverOverrides(model, options?.overrides);
   const scenario: ScenarioName = options?.scenario ?? 'base';
-  const overrides = options?.overrides;
-  const mult = model.scenarios[scenario];
-  const fin = model.financials;
+  const mult = effectiveModel.scenarios[scenario];
+  const fin = effectiveModel.financials;
   const horizonMonths = Math.max(1, Math.floor(fin.horizonMonths || 36));
 
-  const baseNewCustomers = overrides?.monthlyNewCustomers ?? fin.monthlyNewCustomers;
-  const baseGrowthRate = overrides?.monthlyCustomerGrowthRatePct ?? fin.monthlyCustomerGrowthRatePct;
-  const baseChurnRate = overrides?.monthlyLogoChurnRatePct ?? fin.monthlyLogoChurnRatePct;
-  const baseExpansionRate = overrides?.monthlyExpansionRatePct ?? fin.monthlyExpansionRatePct;
-  const baseContractionRate =
-    overrides?.monthlyContractionRatePct ?? fin.monthlyContractionRatePct;
-  const basePriceMult = overrides?.priceMultiplier ?? model.pricing.priceMultiplier ?? 1;
-  const baseCac = overrides?.cac ?? fin.cac;
-  const baseCogsPct = overrides?.cogsPctOfRevenue ?? fin.cogsPctOfRevenue;
-  const baseFixedOpex = overrides?.fixedMonthlyOpex ?? fin.fixedMonthlyOpex;
-  const annualBillingSharePct =
-    overrides?.annualBillingSharePct ?? fin.annualBillingSharePct;
+  const baseGrowthRate = fin.monthlyCustomerGrowthRatePct;
+  const baseContractionRate = fin.monthlyContractionRatePct;
+  const basePriceMult = effectiveModel.pricing.priceMultiplier ?? 1;
+  const baseCogsPct = fin.cogsPctOfRevenue;
+  const baseFixedOpex = fin.fixedMonthlyOpex;
+  const annualBillingSharePct = fin.annualBillingSharePct;
 
-  const effectiveNewCustomers = Math.max(0, baseNewCustomers * mult.newCustomersMultiplier);
-  const effectiveChurnRate = Math.max(0, baseChurnRate * mult.churnMultiplier);
-  const effectiveExpansionRate = Math.max(0, baseExpansionRate * mult.expansionMultiplier);
+  const effectiveNewCustomers = Math.max(0, fin.monthlyNewCustomers * mult.newCustomersMultiplier);
+  const effectiveChurnRate = Math.max(0, fin.monthlyLogoChurnRatePct * mult.churnMultiplier);
+  const effectiveExpansionRate = Math.max(0, fin.monthlyExpansionRatePct * mult.expansionMultiplier);
   const effectivePriceMult = Math.max(0.01, basePriceMult * mult.priceMultiplier);
-  const effectiveCac = Math.max(0, baseCac * mult.cacMultiplier);
+  const effectiveCac = Math.max(0, fin.cac * mult.cacMultiplier);
 
-  const tierPricing = analyzeTierPricing(model.pricing.tiers, effectivePriceMult);
+  const tierPricing = analyzeTierPricing(effectiveModel.pricing.tiers, effectivePriceMult);
   const annualShare = Math.min(Math.max(annualBillingSharePct / 100, 0), 1);
   const annualDiscount = Math.min(Math.max((fin.annualDiscountPct ?? 0) / 100, 0), 0.9);
-  const effectiveArpa = roundCents(tierPricing.blendedArpa * (1 - annualShare * annualDiscount));
-
-  const cohortOutput = runCohortEngine({
-    horizonMonths,
-    initialCustomers: fin.initialCustomers,
-    monthlyNewCustomers: effectiveNewCustomers,
-    monthlyCustomerGrowthRatePct: baseGrowthRate,
-    monthlyLogoChurnRatePct: effectiveChurnRate,
-    monthlyExpansionRatePct: effectiveExpansionRate,
-    monthlyContractionRatePct: baseContractionRate,
-    blendedArpa: effectiveArpa,
-    annualBillingSharePct,
-  });
+  const hasExplicitAnnualEq = effectiveModel.pricing.tiers.some(
+    (t) => t.annualMonthlyEquivalent !== undefined,
+  );
+  const effectiveArpa =
+    tierPricing.tierBreakdown.length > 0 && hasExplicitAnnualEq
+      ? roundCents(
+          tierPricing.blendedArpa * (1 - annualShare) +
+            tierPricing.blendedAnnualMonthlyEquivArpa * annualShare,
+        )
+      : roundCents(tierPricing.blendedArpa * (1 - annualShare * annualDiscount));
 
   const fundraisingByMonth = new Map<number, number>();
-  let founderOwnership = 1;
   let totalFundraising = 0;
 
-  for (const round of model.fundraising) {
+  for (const round of effectiveModel.fundraising) {
     if (round.month >= 1 && round.month <= horizonMonths && round.amount > 0) {
       fundraisingByMonth.set(
         round.month,
         roundCents((fundraisingByMonth.get(round.month) ?? 0) + round.amount),
       );
       totalFundraising = roundCents(totalFundraising + round.amount);
-      const postMoney = round.preMoneyValuation + round.amount;
-      if (postMoney > 0) {
-        const dilution = round.amount / postMoney;
-        founderOwnership *= Math.max(0, 1 - dilution);
+    }
+  }
+
+  const capTable = evaluateCapTable(effectiveModel);
+  const totalEquityDilutionPct = capTable.totalFounderDilutionPct;
+
+  // Rolling Reforecast: identify contiguous actuals 1..K when blendActuals === true
+  const actualByMonth = new Map<number, MonthlyActual>();
+  if (
+    options?.overrides?.blendActuals === true &&
+    effectiveModel.actuals &&
+    effectiveModel.actuals.length > 0
+  ) {
+    const sortedActuals = [...effectiveModel.actuals].sort((a, b) => a.month - b.month);
+    for (const act of sortedActuals) {
+      if (!actualByMonth.has(act.month)) {
+        actualByMonth.set(act.month, act);
       }
     }
   }
-  const totalEquityDilutionPct = roundCents((1 - founderOwnership) * 100);
+  let actualsBlendedMonths = 0;
+  while (actualsBlendedMonths < horizonMonths && actualByMonth.has(actualsBlendedMonths + 1)) {
+    actualsBlendedMonths += 1;
+  }
 
   const monthlyRows: MonthlyFinancialRow[] = [];
+  const cohortRows: CohortRow[] = [];
   let prevEndingCash = roundCents(fin.initialCash);
+  let prevCustomers = Math.max(0, fin.initialCustomers);
+  let prevMrr = roundCents(prevCustomers * effectiveArpa);
   let cashOutMonth: number | null = null;
   let cashOutRunwayExact: number | null = null;
   let breakEvenMonth: number | null = null;
   let peakHeadcount = 0;
+  let totalRevenue = 0;
+  let totalCashCollected = 0;
+  let endingDeferredRevenue = 0;
 
-  for (const cohort of cohortOutput.cohortRows) {
-    const m = cohort.month;
-    const payroll = calculateMonthlyPayroll(model.headcount, m, {
-      mrr: cohort.endingMrr,
-      customers: cohort.endingCustomers,
-    });
+  const taxRate = Math.min(Math.max((fin.taxRatePct ?? 0) / 100, 0), 1);
+  const opexMult = mult.opexMultiplier;
+
+  // Phase 1: Actuals Months 1..K (if blendActuals === true and contiguous actuals exist)
+  for (let m = 1; m <= actualsBlendedMonths; m += 1) {
+    const act = actualByMonth.get(m)!;
+    const customers = roundCents(act.endingCustomers);
+    const newCustomers = roundCents(act.newCustomers);
+    const churnedCustomers = roundCents(act.churnedCustomers);
+    const mrr = roundCents(act.mrr);
+    const arr = roundCents(mrr * 12);
+    const revenue = roundCents(act.revenue);
+    const cogs = roundCents(act.cogs);
+    const grossProfit = roundCents(revenue - cogs);
+    const grossMarginPct = revenue > 0 ? roundCents((grossProfit / revenue) * 100) : 0;
+    const totalOpex = roundCents(act.opex);
+
+    const payroll = calculateMonthlyPayroll(effectiveModel.headcount, m, { mrr, customers });
     if (payroll.totalHeadcount > peakHeadcount) {
       peakHeadcount = payroll.totalHeadcount;
     }
 
-    const revenue = cohort.recognizedRevenue;
-    const variableCogs =
-      revenue * (Math.max(0, baseCogsPct) / 100) +
-      cohort.endingCustomers * Math.max(0, fin.variableCostPerCustomer ?? 0);
-    const cogs = roundCents(variableCogs + payroll.payrollByDept.COGS);
-    const grossProfit = roundCents(revenue - cogs);
-    const grossMarginPct = revenue > 0 ? roundCents((grossProfit / revenue) * 100) : 0;
-
-    const opexMult = mult.opexMultiplier;
-    const rdOpex = roundCents(payroll.payrollByDept['R&D'] + (fin.rdOpexMonthly ?? 0) * opexMult);
-    const smVariable = roundCents(cohort.newCustomers * effectiveCac);
-    const smOpex = roundCents(
-      payroll.payrollByDept['S&M'] + smVariable + (fin.smOpexMonthly ?? 0) * opexMult,
-    );
-    const gaOpex = roundCents(
+    const plannedRd = payroll.payrollByDept['R&D'] + (fin.rdOpexMonthly ?? 0) * opexMult;
+    const plannedSm =
+      payroll.payrollByDept['S&M'] +
+      newCustomers * effectiveCac +
+      (fin.smOpexMonthly ?? 0) * opexMult;
+    const plannedGa =
       payroll.payrollByDept['G&A'] +
-        (fin.gaOpexMonthly ?? 0) * opexMult +
-        baseFixedOpex * opexMult,
+      (fin.gaOpexMonthly ?? 0) * opexMult +
+      baseFixedOpex * opexMult;
+    const { rdOpex, smOpex, gaOpex } = allocateActualOpex(
+      totalOpex,
+      plannedRd,
+      plannedSm,
+      plannedGa,
     );
-    const totalOpex = roundCents(rdOpex + smOpex + gaOpex);
 
     const ebitda = roundCents(grossProfit - totalOpex);
-    const taxRate = Math.min(Math.max((fin.taxRatePct ?? 0) / 100, 0), 1);
     const taxes = ebitda > 0 ? roundCents(ebitda * taxRate) : 0;
     const netIncome = roundCents(ebitda - taxes);
 
-    // Cash collected = recognizedRevenue + deferredRevenueDelta
-    const operatingCashFlow = roundCents(netIncome + cohort.deferredRevenueDelta);
     const fundraisingInflow = fundraisingByMonth.get(m) ?? 0;
     const beginningCash = prevEndingCash;
-    const netCashFlow = roundCents(operatingCashFlow + fundraisingInflow);
-    const endingCash = roundCents(beginningCash + netCashFlow);
+    const endingCash = roundCents(act.endingCash);
+    const netCashFlow = roundCents(endingCash - beginningCash);
+    const operatingCashFlow = roundCents(netCashFlow - fundraisingInflow);
 
     if (cashOutMonth === null && endingCash <= 0) {
       cashOutMonth = m;
@@ -158,17 +238,55 @@ export function evaluateModel(
       breakEvenMonth = m;
     }
 
+    const beginningCustomers = prevCustomers;
+    const beginningMrr = prevMrr;
+    const newMrr = roundCents(newCustomers * effectiveArpa);
+    const netDeltaMrr = roundCents(mrr - beginningMrr - newMrr);
+    const expansionMrr = netDeltaMrr > 0 ? netDeltaMrr : 0;
+    const churnedMrr = netDeltaMrr < 0 ? roundCents(-netDeltaMrr) : 0;
+    const grrPct =
+      beginningMrr > 0
+        ? roundCents(Math.min(100, Math.max(0, ((beginningMrr - churnedMrr) / beginningMrr) * 100)))
+        : 100;
+    const nrrPct =
+      beginningMrr > 0
+        ? roundCents(Math.max(0, ((beginningMrr + expansionMrr - churnedMrr) / beginningMrr) * 100))
+        : 100;
+
+    cohortRows.push({
+      month: m,
+      beginningCustomers,
+      newCustomers,
+      churnedCustomers,
+      endingCustomers: customers,
+      beginningMrr,
+      newMrr,
+      expansionMrr,
+      contractionMrr: 0,
+      churnedMrr,
+      endingMrr: mrr,
+      endingArr: arr,
+      grrPct,
+      nrrPct,
+      annualizedGrrPct: roundCents(Math.min(100, Math.max(0, Math.pow(grrPct / 100, 12) * 100))),
+      annualizedNrrPct: roundCents(Math.pow(Math.max(0, nrrPct / 100), 12) * 100),
+      cashCollected: revenue,
+      recognizedRevenue: revenue,
+      deferredRevenueDelta: 0,
+      endingDeferredRevenue: 0,
+    });
+
     monthlyRows.push({
       month: m,
-      customers: cohort.endingCustomers,
-      newCustomers: cohort.newCustomers,
-      churnedCustomers: cohort.churnedCustomers,
-      mrr: cohort.endingMrr,
-      arr: cohort.endingArr,
+      customers,
+      newCustomers,
+      churnedCustomers,
+      mrr,
+      arr,
       revenue,
-      cashCollected: cohort.cashCollected,
-      deferredRevenueDelta: cohort.deferredRevenueDelta,
-      endingDeferredRevenue: cohort.endingDeferredRevenue,
+      cashCollected: revenue,
+      deferredRevenueDelta: 0,
+      endingDeferredRevenue: 0,
       cogs,
       grossProfit,
       grossMarginPct,
@@ -190,11 +308,133 @@ export function evaluateModel(
       endingCash,
     });
 
+    totalRevenue = roundCents(totalRevenue + revenue);
+    totalCashCollected = roundCents(totalCashCollected + revenue);
     prevEndingCash = endingCash;
+    prevCustomers = customers;
+    prevMrr = mrr;
+  }
+
+  // Phase 2: Projected Months K+1..horizonMonths
+  let retentionMatrix: CohortRetentionRow[] = [];
+  const remainingMonths = horizonMonths - actualsBlendedMonths;
+
+  if (remainingMonths > 0) {
+    const kActual =
+      actualsBlendedMonths > 0 ? actualByMonth.get(actualsBlendedMonths) : undefined;
+    const cohortOutput = runCohortEngine({
+      horizonMonths: remainingMonths,
+      initialCustomers: kActual ? kActual.endingCustomers : fin.initialCustomers,
+      initialMrr: kActual ? kActual.mrr : undefined,
+      startMonthOffset: actualsBlendedMonths,
+      monthlyNewCustomers: effectiveNewCustomers,
+      monthlyCustomerGrowthRatePct: baseGrowthRate,
+      monthlyLogoChurnRatePct: effectiveChurnRate,
+      monthlyExpansionRatePct: effectiveExpansionRate,
+      monthlyContractionRatePct: baseContractionRate,
+      blendedArpa: effectiveArpa,
+      annualBillingSharePct,
+    });
+
+    retentionMatrix = cohortOutput.retentionMatrix;
+    totalRevenue = roundCents(totalRevenue + cohortOutput.totalRecognizedRevenue);
+    totalCashCollected = roundCents(totalCashCollected + cohortOutput.totalCashCollected);
+    endingDeferredRevenue = cohortOutput.endingDeferredRevenue;
+
+    for (const cohort of cohortOutput.cohortRows) {
+      cohortRows.push(cohort);
+      const m = cohort.month;
+      const payroll = calculateMonthlyPayroll(effectiveModel.headcount, m, {
+        mrr: cohort.endingMrr,
+        customers: cohort.endingCustomers,
+      });
+      if (payroll.totalHeadcount > peakHeadcount) {
+        peakHeadcount = payroll.totalHeadcount;
+      }
+
+      const revenue = cohort.recognizedRevenue;
+      const variableCogs =
+        revenue * (Math.max(0, baseCogsPct) / 100) +
+        cohort.endingCustomers *
+          (Math.max(0, fin.variableCostPerCustomer ?? 0) + tierPricing.blendedCogsPerCustomer);
+      const cogs = roundCents(variableCogs + payroll.payrollByDept.COGS);
+      const grossProfit = roundCents(revenue - cogs);
+      const grossMarginPct = revenue > 0 ? roundCents((grossProfit / revenue) * 100) : 0;
+
+      const rdOpex = roundCents(payroll.payrollByDept['R&D'] + (fin.rdOpexMonthly ?? 0) * opexMult);
+      const smVariable = roundCents(cohort.newCustomers * effectiveCac);
+      const smOpex = roundCents(
+        payroll.payrollByDept['S&M'] + smVariable + (fin.smOpexMonthly ?? 0) * opexMult,
+      );
+      const gaOpex = roundCents(
+        payroll.payrollByDept['G&A'] +
+          (fin.gaOpexMonthly ?? 0) * opexMult +
+          baseFixedOpex * opexMult,
+      );
+      const totalOpex = roundCents(rdOpex + smOpex + gaOpex);
+
+      const ebitda = roundCents(grossProfit - totalOpex);
+      const taxes = ebitda > 0 ? roundCents(ebitda * taxRate) : 0;
+      const netIncome = roundCents(ebitda - taxes);
+
+      const operatingCashFlow = roundCents(netIncome + cohort.deferredRevenueDelta);
+      const fundraisingInflow = fundraisingByMonth.get(m) ?? 0;
+      const beginningCash = prevEndingCash;
+      const netCashFlow = roundCents(operatingCashFlow + fundraisingInflow);
+      const endingCash = roundCents(beginningCash + netCashFlow);
+
+      if (cashOutMonth === null && endingCash <= 0) {
+        cashOutMonth = m;
+        const burn = beginningCash - endingCash;
+        if (beginningCash > 0 && burn > 0) {
+          cashOutRunwayExact = roundCents(m - 1 + beginningCash / burn);
+        } else {
+          cashOutRunwayExact = m - 1;
+        }
+      }
+
+      if (breakEvenMonth === null && ebitda >= 0 && revenue > 0) {
+        breakEvenMonth = m;
+      }
+
+      monthlyRows.push({
+        month: m,
+        customers: cohort.endingCustomers,
+        newCustomers: cohort.newCustomers,
+        churnedCustomers: cohort.churnedCustomers,
+        mrr: cohort.endingMrr,
+        arr: cohort.endingArr,
+        revenue,
+        cashCollected: cohort.cashCollected,
+        deferredRevenueDelta: cohort.deferredRevenueDelta,
+        endingDeferredRevenue: cohort.endingDeferredRevenue,
+        cogs,
+        grossProfit,
+        grossMarginPct,
+        rdOpex,
+        smOpex,
+        gaOpex,
+        totalOpex,
+        payrollCost: payroll.totalPayroll,
+        payrollByDept: payroll.payrollByDept,
+        headcount: payroll.totalHeadcount,
+        headcountByDept: payroll.headcountByDept,
+        ebitda,
+        taxes,
+        netIncome,
+        operatingCashFlow,
+        fundraisingInflow,
+        beginningCash,
+        netCashFlow,
+        endingCash,
+      });
+
+      prevEndingCash = endingCash;
+    }
   }
 
   const lastRow = monthlyRows[monthlyRows.length - 1];
-  const lastCohort = cohortOutput.cohortRows[cohortOutput.cohortRows.length - 1];
+  const lastCohort = cohortRows[cohortRows.length - 1];
 
   const endingMrr = lastRow?.mrr ?? 0;
   const endingArr = roundCents(endingMrr * 12);
@@ -234,8 +474,9 @@ export function evaluateModel(
     lastRow && lastRow.revenue > 0 ? (lastRow.ebitda / lastRow.revenue) * 100 : 0;
   const ruleOf40 = roundCents(yoyArrGrowthPct + endingEbitdaMarginPct);
 
-  // Trailing 12-month Burn Multiple = Net Burn / Net New ARR
-  const trailingStartIdx = Math.max(0, monthlyRows.length - 12);
+  // Trailing 12-month Operating Cash Flow & Burn Multiple
+  const trailingWindowLen = Math.min(12, monthlyRows.length);
+  const trailingStartIdx = Math.max(0, monthlyRows.length - trailingWindowLen);
   let trailingOpCashFlow = 0;
   for (let i = trailingStartIdx; i < monthlyRows.length; i += 1) {
     trailingOpCashFlow += monthlyRows[i]?.operatingCashFlow ?? 0;
@@ -266,14 +507,16 @@ export function evaluateModel(
     }
   }
 
-  const netBurnMonthly =
-    lastRow && lastRow.operatingCashFlow < 0 ? roundCents(-lastRow.operatingCashFlow) : 0;
+  // Bug #1 Fix: Smooth netBurnMonthly across trailing 12M operating cash flows to eliminate annual-renewal spikes
+  const avgTrailingOcf = trailingWindowLen > 0 ? trailingOpCashFlow / trailingWindowLen : 0;
+  const trailingMonthlyBurn = avgTrailingOcf < 0 ? roundCents(-avgTrailingOcf) : 0;
+  const netBurnMonthly = trailingMonthlyBurn;
 
   let runwayMonths: number | null = null;
   if (cashOutRunwayExact !== null) {
     runwayMonths = cashOutRunwayExact;
-  } else if (netBurnMonthly > 0) {
-    runwayMonths = roundCents(horizonMonths + prevEndingCash / netBurnMonthly);
+  } else if (trailingMonthlyBurn > 0) {
+    runwayMonths = roundCents(horizonMonths + Math.max(0, prevEndingCash) / trailingMonthlyBurn);
   }
 
   const metrics: SaasBoardMetrics = {
@@ -296,22 +539,24 @@ export function evaluateModel(
   };
 
   return {
-    modelId: model.metadata.id,
+    modelId: effectiveModel.metadata.id,
     scenario,
     horizonMonths,
     monthlyRows,
-    cohortRows: cohortOutput.cohortRows,
-    retentionMatrix: cohortOutput.retentionMatrix,
+    cohortRows,
+    retentionMatrix,
     metrics,
     cashOutMonth,
     runwayMonths,
     breakEvenMonth,
-    totalRevenue: cohortOutput.totalRecognizedRevenue,
-    totalCashCollected: cohortOutput.totalCashCollected,
+    totalRevenue,
+    totalCashCollected,
     totalFundraising,
     peakHeadcount,
     endingCash: prevEndingCash,
-    endingDeferredRevenue: cohortOutput.endingDeferredRevenue,
+    endingDeferredRevenue,
+    actualsBlendedMonths,
+    trailingMonthlyBurn,
   };
 }
 

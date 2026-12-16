@@ -8,11 +8,12 @@ import { evaluateBusinessCase } from './business-case-engine.js';
 import { roundCents } from './financial-math.js';
 import { evaluateLeanAccounting } from './lean-accounting-engine.js';
 import { analyzePricing } from './pricing-engine.js';
-import { evaluateModel } from './projection-engine.js';
+import { applyDriverOverrides, evaluateModel } from './projection-engine.js';
 import { runMonteCarlo, runTornadoSensitivity } from './simulation-engine.js';
 import type {
   BusinessCaseResult,
   BusinessModel,
+  DriverOverrides,
   LeanAccountingResult,
   LintGrade,
   LintRuleResult,
@@ -28,6 +29,7 @@ import type {
 export interface LintModelOptions {
   monteCarloIterations?: number | undefined;
   seed?: number | undefined;
+  overrides?: DriverOverrides | undefined;
   projection?: ProjectionResult | undefined;
   pricing?: PricingAnalysisResult | undefined;
   businessCase?: BusinessCaseResult | undefined;
@@ -62,14 +64,15 @@ function makeRule(
  * Evaluates all 18 deterministic financial, pricing, business-case, risk, and lean rules (FM01..FM18).
  */
 export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelLintReport {
-  const projection = opts?.projection ?? evaluateModel(model);
-  const pricing = opts?.pricing ?? analyzePricing(model.pricing);
-  const businessCase = opts?.businessCase ?? evaluateBusinessCase(model);
-  const tornado = opts?.tornado ?? runTornadoSensitivity(model);
-  const lean = opts?.leanAccounting ?? evaluateLeanAccounting(model, tornado, projection);
+  const effectiveModel = opts?.overrides ? applyDriverOverrides(model, opts.overrides) : model;
+  const projection = opts?.projection ?? evaluateModel(effectiveModel);
+  const pricing = opts?.pricing ?? analyzePricing(effectiveModel.pricing);
+  const businessCase = opts?.businessCase ?? evaluateBusinessCase(effectiveModel);
+  const tornado = opts?.tornado ?? runTornadoSensitivity(effectiveModel);
+  const lean = opts?.leanAccounting ?? evaluateLeanAccounting(effectiveModel, tornado, projection);
   const monteCarlo =
     opts?.monteCarlo ??
-    runMonteCarlo(model, {
+    runMonteCarlo(effectiveModel, {
       iterations: opts?.monteCarloIterations ?? 250,
       seed: opts?.seed ?? 42,
     });
@@ -78,7 +81,7 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
   const rules: LintRuleResult[] = [];
 
   // FM01: Zero churn
-  const fm01Pass = model.financials.monthlyLogoChurnRatePct > 0;
+  const fm01Pass = effectiveModel.financials.monthlyLogoChurnRatePct > 0;
   rules.push(
     makeRule(
       'FM01',
@@ -86,10 +89,10 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
       'warning',
       fm01Pass,
       fm01Pass
-        ? `Monthly logo churn is ${model.financials.monthlyLogoChurnRatePct}%.`
+        ? `Monthly logo churn is ${effectiveModel.financials.monthlyLogoChurnRatePct}%.`
         : 'Monthly logo churn is 0%, creating unrealistic infinite LTV projections.',
       'Set a realistic monthly logo churn rate (> 0.5%) grounded in cohort benchmarks.',
-      model.financials.monthlyLogoChurnRatePct,
+      effectiveModel.financials.monthlyLogoChurnRatePct,
       0,
     ),
   );
@@ -180,7 +183,7 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
   );
 
   // FM07: Unmodeled hiring
-  const fm07Pass = model.headcount.roles.length > 0 && projection.peakHeadcount > 0;
+  const fm07Pass = effectiveModel.headcount.roles.length > 0 && projection.peakHeadcount > 0;
   rules.push(
     makeRule(
       'FM07',
@@ -188,7 +191,7 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
       'warning',
       fm07Pass,
       fm07Pass
-        ? `Hiring plan models ${model.headcount.roles.length} role(s) peaking at ${projection.peakHeadcount} FTE.`
+        ? `Hiring plan models ${effectiveModel.headcount.roles.length} role(s) peaking at ${projection.peakHeadcount} FTE.`
         : 'No active headcount roles are modeled across the projection horizon.',
       'Add departmental headcount roles with start months and MRR/customer scaling triggers.',
       projection.peakHeadcount,
@@ -232,7 +235,7 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
 
   // FM10: IRR < WACC
   const baseIrr = businessCase.base.irrPct;
-  const fm10Pass = baseIrr !== null && baseIrr >= model.businessCase.discountRatePct;
+  const fm10Pass = baseIrr !== null && baseIrr >= effectiveModel.businessCase.discountRatePct;
   rules.push(
     makeRule(
       'FM10',
@@ -240,11 +243,11 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
       'warning',
       fm10Pass,
       fm10Pass
-        ? `Base IRR (${baseIrr}%) meets/exceeds WACC (${model.businessCase.discountRatePct}%).`
-        : `Base IRR (${baseIrr ?? 'N/A'}%) is below WACC (${model.businessCase.discountRatePct}%).`,
+        ? `Base IRR (${baseIrr}%) meets/exceeds WACC (${effectiveModel.businessCase.discountRatePct}%).`
+        : `Base IRR (${baseIrr ?? 'N/A'}%) is below WACC (${effectiveModel.businessCase.discountRatePct}%).`,
       'Ensure project IRR clears the weighted average cost of capital hurdle rate.',
       baseIrr ?? 0,
-      model.businessCase.discountRatePct,
+      effectiveModel.businessCase.discountRatePct,
     ),
   );
 
@@ -365,7 +368,7 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
   );
 
   // FM17: Experiment baseline <= 0
-  const invalidBaselineExps = model.leanAccounting.experiments.filter(
+  const invalidBaselineExps = effectiveModel.leanAccounting.experiments.filter(
     (e) => e.baselineValue <= 0,
   );
   const fm17Pass = invalidBaselineExps.length === 0;
@@ -437,10 +440,10 @@ export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelL
   }
 
   const passedCount = rules.length - findings.length;
-  const summary = `Model '${model.metadata.id}' scored ${score}/100 (Grade ${grade}, ${status}): ${passedCount}/${rules.length} rules passed, ${findings.length} finding(s) (${errorCount} error(s)).`;
+  const summary = `Model '${effectiveModel.metadata.id}' scored ${score}/100 (Grade ${grade}, ${status}): ${passedCount}/${rules.length} rules passed, ${findings.length} finding(s) (${errorCount} error(s)).`;
 
   return {
-    modelId: model.metadata.id,
+    modelId: effectiveModel.metadata.id,
     score,
     grade,
     status,

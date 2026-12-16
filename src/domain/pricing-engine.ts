@@ -32,14 +32,21 @@ export function analyzeTierPricing(
   const divisor = tierMixTotalPct > 0 ? tierMixTotalPct : 100;
 
   let blendedArpaRaw = 0;
+  let blendedCogsRaw = 0;
+  let blendedAnnualMonthlyEquivRaw = 0;
   const tierBreakdown: TierPricingBreakdown[] = [];
 
   for (const tier of tiers) {
     const effectiveMonthlyPrice = roundCents(tier.monthlyPrice * safeMult);
+    const annualMonthlyEquivalent = roundCents(
+      Math.max(0, tier.annualMonthlyEquivalent ?? tier.monthlyPrice * 0.85) * safeMult,
+    );
     const weight = tier.customerMixPct / divisor;
     const weightedArpaContribution = roundCents(effectiveMonthlyPrice * weight);
     blendedArpaRaw += effectiveMonthlyPrice * weight;
-    const cogsPerUser = tier.cogsPerUserMonthly ?? 0;
+    const cogsPerUser = Math.max(0, tier.cogsPerUserMonthly ?? 0);
+    blendedCogsRaw += cogsPerUser * weight;
+    blendedAnnualMonthlyEquivRaw += annualMonthlyEquivalent * weight;
     const estimatedGrossMarginPct =
       effectiveMonthlyPrice > 0
         ? roundCents(((effectiveMonthlyPrice - cogsPerUser) / effectiveMonthlyPrice) * 100)
@@ -50,6 +57,8 @@ export function analyzeTierPricing(
       name: tier.name,
       baseMonthlyPrice: roundCents(tier.monthlyPrice),
       effectiveMonthlyPrice,
+      annualMonthlyEquivalent,
+      cogsPerUserMonthly: roundCents(cogsPerUser),
       customerMixPct: roundCents(tier.customerMixPct),
       weightedArpaContribution,
       estimatedGrossMarginPct,
@@ -59,6 +68,8 @@ export function analyzeTierPricing(
   return {
     priceMultiplier: roundCents(safeMult),
     blendedArpa: roundCents(blendedArpaRaw),
+    blendedCogsPerCustomer: roundCents(blendedCogsRaw),
+    blendedAnnualMonthlyEquivArpa: roundCents(blendedAnnualMonthlyEquivRaw),
     tierMixTotalPct,
     isMixValid: Math.abs(tierMixTotalPct - 100) <= 0.05,
     tierBreakdown,
