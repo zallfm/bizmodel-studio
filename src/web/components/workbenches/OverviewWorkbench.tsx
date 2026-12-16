@@ -325,7 +325,9 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           </div>
           <div className="text-[11px] mt-1.5 flex items-center justify-between gap-3 font-mono-num" style={{ color: 'var(--text-muted)' }}>
             <span>LTV {formatCompactMoney(m.ltv, cur)}</span>
-            <span>CAC {formatCompactMoney(m.cac, cur)}</span>
+            <span title={`Paid CAC: ${formatMoney(m.paidCac, cur)}`}>
+              Loaded CAC {formatCompactMoney(m.cac, cur)}
+            </span>
           </div>
         </div>
 

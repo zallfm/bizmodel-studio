@@ -658,6 +658,7 @@ export function PricingWorkbench({
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine x={vw.pmc} stroke="#B45309" strokeDasharray="3 3" label={{ value: `PMC ${formatMoney(vw.pmc, cur)}`, fill: '#B45309', fontSize: 10, position: 'top' }} />
+                <ReferenceLine x={vw.ipp} stroke="#0284C7" strokeDasharray="3 3" label={{ value: `IPP ${formatMoney(vw.ipp, cur)}`, fill: '#0284C7', fontSize: 10, position: 'insideBottomLeft', dy: -6 }} />
                 <ReferenceLine x={vw.opp} stroke="#0F5132" strokeWidth={2} label={{ value: `OPP ${formatMoney(vw.opp, cur)}`, fill: 'var(--accent)', fontSize: 10, position: 'top' }} />
                 <ReferenceLine x={vw.pme} stroke="#B91C1C" strokeDasharray="3 3" label={{ value: `PME ${formatMoney(vw.pme, cur)}`, fill: '#B91C1C', fontSize: 10, position: 'top' }} />
                 <ReferenceLine
@@ -668,7 +669,7 @@ export function PricingWorkbench({
                 />
                 <Line type="monotone" dataKey="tooCheapPct" name="Too Cheap" stroke="#B45309" strokeWidth={2} dot={false} isAnimationActive={false} />
                 <Line type="monotone" dataKey="notCheapPct" name="Not Cheap" stroke="#0F5132" strokeWidth={2} dot={false} isAnimationActive={false} />
-                <Line type="monotone" dataKey="expensivePct" name="Expensive" stroke="#0284C7" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="notExpensivePct" name="Not Expensive" stroke="#0284C7" strokeWidth={2} dot={false} isAnimationActive={false} />
                 <Line type="monotone" dataKey="tooExpensivePct" name="Too Expensive" stroke="#B91C1C" strokeWidth={2} dot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>

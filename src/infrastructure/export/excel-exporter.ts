@@ -786,37 +786,128 @@ function populateSummarySheet(
   sheet.addRow([]);
   const unitHdr = sheet.addRow(['Unit Economics & Efficiency', 'Value', 'Benchmark / Notes']);
   styleHeaderRow(unitHdr, 3);
-  const unitRows: Array<[string, number | string, string, string]> = [
-    ['Blended ARPA', projection.metrics.blendedArpa, currFmt, 'Ending MRR / Ending Customers'],
-    ['Customer Lifetime Value (LTV)', projection.metrics.ltv, currFmt, 'Gross-margin adjusted LTV'],
-    ['Customer Acquisition Cost (CAC)', projection.metrics.cac, currFmt, 'Scenario-adjusted CAC'],
-    ['LTV : CAC Ratio', projection.metrics.ltvToCac, '0.00"x"', 'Target >= 3.0x'],
-    ['CAC Payback (Months)', projection.metrics.cacPaybackMonths, '0.0', 'Target <= 24 months'],
-    ['Annualized NRR %', projection.metrics.nrrPct / 100, '0.0%', 'Compounded 12-month NRR'],
-    ['Annualized GRR %', projection.metrics.grrPct / 100, '0.0%', 'Compounded 12-month GRR'],
-    ['Rule of 40', projection.metrics.ruleOf40 / 100, '0.0%', 'YoY ARR Growth + EBITDA Margin >= 40%'],
-    ['Burn Multiple', projection.metrics.burnMultiple, '0.00"x"', 'Target <= 2.5x'],
-    ['Magic Number', projection.metrics.magicNumber, '0.00"x"', 'Target >= 0.75x'],
-    ['Trailing 12M Monthly Burn', projection.trailingMonthlyBurn, currFmt, 'Smoothed operating cash burn'],
-    [
-      'Runway (Months)',
-      projection.runwayMonths ?? 'Self-Sustaining',
-      typeof projection.runwayMonths === 'number' ? '0.0' : '@',
-      projection.cashOutMonth ? `Cash-Out Cliff at M${projection.cashOutMonth}` : 'No cash-out within horizon',
-    ],
-    [
-      'EBITDA Break-Even Month',
-      projection.breakEvenMonth ?? 'Beyond Horizon',
-      typeof projection.breakEvenMonth === 'number' ? '0' : '@',
-      'First month with EBITDA >= 0',
-    ],
+
+  const unitStartRow = unitHdr.number + 1;
+  // Exact Summary row indices derived dynamically from unitStartRow:
+  // +0 Blended ARPA | +1 Paid CAC | +2 Fully Loaded CAC | +3 LTV | +4 LTV:CAC | +5 Payback | +6 Ann. NRR | +7 Ann. GRR
+  const arpaRow = unitStartRow;
+  const loadedCacRow = unitStartRow + 2;
+  const ltvRow = unitStartRow + 3;
+  // Executive KPI row references from liveKpis above (rows 5..20): row 11 is Ending Gross Margin % (`'36Mo_PnL'!I{lastPnlRow}`)
+  const gmKpiRow = kpiHdr.number + 7;
+
+  const unitRows: Array<{
+    label: string;
+    value: ExcelJS.CellValue;
+    fmt: string;
+    note: string;
+  }> = [
+    {
+      label: 'Blended ARPA',
+      value: {
+        formula: `IF('36Mo_PnL'!B${refs.lastPnlRow}>0,'36Mo_PnL'!C${refs.lastPnlRow}/'36Mo_PnL'!B${refs.lastPnlRow},0)`,
+        result: projection.metrics.blendedArpa,
+      },
+      fmt: currFmt,
+      note: '36Mo_PnL Ending MRR / Ending Customers',
+    },
+    {
+      label: 'Paid / Variable CAC',
+      value: projection.metrics.paidCac,
+      fmt: currFmt,
+      note: 'Variable marketing & onboarding CAC input',
+    },
+    {
+      label: 'Fully Loaded CAC (Trailing 3M)',
+      value: projection.metrics.cac,
+      fmt: currFmt,
+      note: 'Trailing 3M Total S&M Spend / New Customers',
+    },
+    {
+      label: 'Customer Lifetime Value (LTV)',
+      value: projection.metrics.ltv,
+      fmt: currFmt,
+      note: 'Gross-margin adjusted LTV',
+    },
+    {
+      label: 'LTV : CAC Ratio',
+      value: {
+        formula: `IF(B${loadedCacRow}>0,B${ltvRow}/B${loadedCacRow},0)`,
+        result: projection.metrics.ltvToCac,
+      },
+      fmt: '0.00"x"',
+      note: 'Target >= 3.0x (LTV / Fully Loaded CAC)',
+    },
+    {
+      label: 'CAC Payback (Months)',
+      value: {
+        formula: `IF(B${arpaRow}*B${gmKpiRow}>0,B${loadedCacRow}/(B${arpaRow}*B${gmKpiRow}),0)`,
+        result: projection.metrics.cacPaybackMonths,
+      },
+      fmt: '0.0',
+      note: 'Target <= 24 months (Loaded CAC / Gross Profit/Mo)',
+    },
+    {
+      label: 'Annualized NRR %',
+      value: {
+        formula: `(Cohorts!J${refs.lastCohortRow})^12`,
+        result: projection.metrics.nrrPct / 100,
+      },
+      fmt: '0.0%',
+      note: 'Compounded 12-month NRR from Cohorts',
+    },
+    {
+      label: 'Annualized GRR %',
+      value: {
+        formula: `MIN(1,(Cohorts!I${refs.lastCohortRow})^12)`,
+        result: projection.metrics.grrPct / 100,
+      },
+      fmt: '0.0%',
+      note: 'Compounded 12-month GRR from Cohorts',
+    },
+    {
+      label: 'Rule of 40 (LTM)',
+      value: projection.metrics.ruleOf40 / 100,
+      fmt: '0.0%',
+      note: 'YoY ARR Growth + LTM EBITDA Margin >= 40%',
+    },
+    {
+      label: 'Burn Multiple',
+      value: projection.metrics.burnMultiple,
+      fmt: '0.00"x"',
+      note: 'Target <= 2.5x',
+    },
+    {
+      label: 'Magic Number',
+      value: projection.metrics.magicNumber,
+      fmt: '0.00"x"',
+      note: 'Target >= 0.75x',
+    },
+    {
+      label: 'Trailing 12M Monthly Burn',
+      value: projection.trailingMonthlyBurn,
+      fmt: currFmt,
+      note: 'Smoothed operating cash burn',
+    },
+    {
+      label: 'Runway (Months)',
+      value: projection.runwayMonths ?? 'Self-Sustaining',
+      fmt: typeof projection.runwayMonths === 'number' ? '0.0' : '@',
+      note: projection.cashOutMonth ? `Cash-Out Cliff at M${projection.cashOutMonth}` : 'No cash-out within horizon',
+    },
+    {
+      label: 'EBITDA Break-Even Month',
+      value: projection.breakEvenMonth ?? 'Beyond Horizon',
+      fmt: typeof projection.breakEvenMonth === 'number' ? '0' : '@',
+      note: 'First month with EBITDA >= 0',
+    },
   ];
 
   for (let i = 0; i < unitRows.length; i += 1) {
-    const [label, val, fmt, note] = unitRows[i]!;
-    const row = sheet.addRow([label, val, note]);
+    const item = unitRows[i]!;
+    const row = sheet.addRow([item.label, item.value, item.note]);
     styleDataRow(row, 3, i % 2 === 1);
-    row.getCell(2).numFmt = fmt;
+    row.getCell(2).numFmt = item.fmt;
     row.getCell(3).alignment = { vertical: 'middle', horizontal: 'left' };
   }
 
