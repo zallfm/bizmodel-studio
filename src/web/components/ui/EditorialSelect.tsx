@@ -110,81 +110,97 @@ export function EditorialSelect<T extends string | number = string>({
     });
   }, [options, query, searchable]);
 
-  const computePosition = useCallback((): MenuPosition | null => {
-    const triggerEl = triggerRef.current;
-    if (!triggerEl) return null;
+  const computePosition = useCallback(
+    (measuredHeight?: number): MenuPosition | null => {
+      const triggerEl = triggerRef.current;
+      if (!triggerEl) return null;
 
-    const rect = triggerEl.getBoundingClientRect();
-    const viewportW = window.innerWidth;
-    const viewportH = window.innerHeight;
-    const maxAllowedWidth = Math.max(120, viewportW - 16);
+      const rect = triggerEl.getBoundingClientRect();
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const edgeMargin = 8;
+      const triggerGap = 4;
+      const maxAllowedWidth = Math.max(120, viewportW - edgeMargin * 2);
 
-    const hasDescriptions = options.some((opt) => Boolean(opt.description));
-    const itemHeight = hasDescriptions ? 46 : 32;
-    const searchChrome = searchable ? 42 : 0;
-    const estimatedHeight = Math.min(
-      260,
-      searchChrome + Math.max(1, filteredOptions.length) * itemHeight + 10,
-    );
+      const hasDescriptions = options.some((opt) => Boolean(opt.description));
+      const itemHeight = hasDescriptions ? 46 : 32;
+      const searchChrome = searchable ? 42 : 0;
+      const estimatedHeight = Math.min(
+        260,
+        searchChrome + Math.max(1, filteredOptions.length) * itemHeight + 10,
+      );
+      const effectiveHeight =
+        measuredHeight !== undefined && measuredHeight > 0
+          ? Math.min(260, Math.max(measuredHeight, estimatedHeight))
+          : estimatedHeight;
 
-    const spaceBelow = Math.max(0, viewportH - rect.bottom - 8);
-    const spaceAbove = Math.max(0, rect.top - 8);
-    const openUpward = spaceBelow < Math.min(260, estimatedHeight) && spaceAbove > spaceBelow;
+      const spaceBelow = Math.max(0, viewportH - rect.bottom - edgeMargin - triggerGap);
+      const spaceAbove = Math.max(0, rect.top - edgeMargin - triggerGap);
+      const openUpward =
+        (spaceBelow < effectiveHeight || spaceBelow < 76) && spaceAbove > spaceBelow;
 
-    let resolvedWidth: number;
-    let widthProp: number | undefined;
-    let minWidthProp: number | undefined;
+      let resolvedWidth: number;
+      let widthProp: number | undefined;
+      let minWidthProp: number | undefined;
 
-    if (typeof menuWidth === 'number') {
-      resolvedWidth = Math.min(menuWidth, maxAllowedWidth);
-      widthProp = resolvedWidth;
-    } else if (menuWidth === 'auto') {
-      const measured = menuRef.current?.offsetWidth ?? 0;
-      resolvedWidth = Math.min(Math.max(rect.width, measured || 180), maxAllowedWidth);
-      minWidthProp = Math.min(rect.width, maxAllowedWidth);
-    } else {
-      resolvedWidth = Math.min(rect.width, maxAllowedWidth);
-      widthProp = resolvedWidth;
-    }
-
-    const rawLeft = align === 'right' ? rect.right - resolvedWidth : rect.left;
-    const clampedLeft = Math.max(8, Math.min(rawLeft, viewportW - resolvedWidth - 8));
-
-    const maxHeight = Math.max(
-      110,
-      Math.min(256, openUpward ? spaceAbove : spaceBelow),
-    );
-
-    return {
-      left: clampedLeft,
-      top: openUpward ? undefined : rect.bottom + 4,
-      bottom: openUpward ? viewportH - rect.top + 4 : undefined,
-      width: widthProp,
-      minWidth: minWidthProp,
-      maxWidth: maxAllowedWidth,
-      maxHeight,
-    };
-  }, [align, filteredOptions.length, menuWidth, options, searchable]);
-
-  const updatePosition = useCallback(() => {
-    const next = computePosition();
-    if (!next) return;
-    setPosition((prev) => {
-      if (
-        prev &&
-        prev.left === next.left &&
-        prev.top === next.top &&
-        prev.bottom === next.bottom &&
-        prev.width === next.width &&
-        prev.minWidth === next.minWidth &&
-        prev.maxWidth === next.maxWidth &&
-        prev.maxHeight === next.maxHeight
-      ) {
-        return prev;
+      if (typeof menuWidth === 'number') {
+        resolvedWidth = Math.min(menuWidth, maxAllowedWidth);
+        widthProp = resolvedWidth;
+      } else if (menuWidth === 'auto') {
+        const measured = menuRef.current?.offsetWidth ?? 0;
+        resolvedWidth = Math.min(Math.max(rect.width, measured || 180), maxAllowedWidth);
+        minWidthProp = Math.min(rect.width, maxAllowedWidth);
+      } else {
+        resolvedWidth = Math.min(rect.width, maxAllowedWidth);
+        widthProp = resolvedWidth;
       }
-      return next;
-    });
-  }, [computePosition]);
+
+      const rawLeft = align === 'right' ? rect.right - resolvedWidth : rect.left;
+      const clampedLeft = Math.max(
+        edgeMargin,
+        Math.min(rawLeft, viewportW - resolvedWidth - edgeMargin),
+      );
+
+      const maxHeight = Math.min(256, Math.max(76, openUpward ? spaceAbove : spaceBelow));
+
+      const anchoredBottom = Math.min(rect.top - triggerGap, viewportH - edgeMargin);
+      const clampedTop = Math.max(edgeMargin, rect.bottom + triggerGap);
+
+      return {
+        left: clampedLeft,
+        top: openUpward ? undefined : clampedTop,
+        bottom: openUpward ? viewportH - anchoredBottom : undefined,
+        width: widthProp,
+        minWidth: minWidthProp,
+        maxWidth: maxAllowedWidth,
+        maxHeight,
+      };
+    },
+    [align, filteredOptions.length, menuWidth, options, searchable],
+  );
+
+  const updatePosition = useCallback(
+    (measuredHeight?: number) => {
+      const next = computePosition(measuredHeight);
+      if (!next) return;
+      setPosition((prev) => {
+        if (
+          prev &&
+          prev.left === next.left &&
+          prev.top === next.top &&
+          prev.bottom === next.bottom &&
+          prev.width === next.width &&
+          prev.minWidth === next.minWidth &&
+          prev.maxWidth === next.maxWidth &&
+          prev.maxHeight === next.maxHeight
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    },
+    [computePosition],
+  );
 
   const openMenu = useCallback(() => {
     if (disabled) return;
@@ -216,11 +232,30 @@ export function EditorialSelect<T extends string | number = string>({
     [closeMenu, onChange],
   );
 
-  // Refine position after mount and when filtered list changes
+  const measureMenuHeight = useCallback((): number | undefined => {
+    const menuEl = menuRef.current;
+    if (!menuEl) return undefined;
+    const rectHeight = menuEl.getBoundingClientRect().height;
+    const listboxEl = menuEl.querySelector<HTMLElement>('[role="listbox"]');
+    if (listboxEl && listboxEl.scrollHeight > listboxEl.clientHeight + 1) {
+      return rectHeight + (listboxEl.scrollHeight - listboxEl.clientHeight);
+    }
+    return rectHeight;
+  }, []);
+
+  // Refine position after mount by measuring actual menu height and when filtered list changes
   useLayoutEffect(() => {
     if (!open) return;
-    updatePosition();
-  }, [open, filteredOptions.length, updatePosition]);
+    updatePosition(measureMenuHeight());
+  }, [
+    open,
+    filteredOptions.length,
+    position?.top,
+    position?.bottom,
+    position?.maxHeight,
+    measureMenuHeight,
+    updatePosition,
+  ]);
 
   // Focus search input when opening searchable menu
   useEffect(() => {
@@ -283,11 +318,11 @@ export function EditorialSelect<T extends string | number = string>({
         setQuery('');
         return;
       }
-      updatePosition();
+      updatePosition(measureMenuHeight());
     };
 
     const handleResize = () => {
-      updatePosition();
+      updatePosition(measureMenuHeight());
     };
 
     document.addEventListener('mousedown', handlePointerDown);
