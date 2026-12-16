@@ -13,6 +13,7 @@ import {
   KeyRound,
   Play,
   PlugZap,
+  RefreshCw,
   Sparkles,
   Trash2,
   X,
@@ -317,6 +318,9 @@ export function AiCfoDrawer({
   );
   const [running, setRunning] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [customModelInput, setCustomModelInput] = useState(false);
   const [connTest, setConnTest] = useState<AiConnectionTestResponse | null>(null);
   const [response, setResponse] = useState<AiAdvisoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -338,9 +342,25 @@ export function AiCfoDrawer({
   const providerMeta = PROVIDER_DEFAULTS[byok.provider];
   const hasRemoteCredentials = !providerMeta.needsKey || byok.apiKey.trim().length > 0;
 
+  const modelOptions: SelectOption<string>[] = (() => {
+    const merged =
+      byok.model.trim() && !discoveredModels.includes(byok.model.trim())
+        ? [byok.model.trim(), ...discoveredModels]
+        : discoveredModels;
+    return merged.map((id) => ({
+      value: id,
+      label: id,
+      ...(discoveredModels.includes(id)
+        ? {}
+        : { badge: 'custom', badgeTone: 'amber' as const }),
+    }));
+  })();
+
   const handleProviderChange = (nextProvider: ByokProvider) => {
     const def = PROVIDER_DEFAULTS[nextProvider];
     setConnTest(null);
+    setDiscoveredModels([]);
+    setCustomModelInput(false);
     setByok((prev) => ({
       ...prev,
       provider: nextProvider,
@@ -358,7 +378,59 @@ export function AiCfoDrawer({
     };
     setByok(reset);
     setConnTest(null);
+    setDiscoveredModels([]);
+    setCustomModelInput(false);
     localStorage.removeItem(STORAGE_KEY);
+  };
+
+  const handleFetchModels = async () => {
+    setFetchingModels(true);
+    setConnTest(null);
+    try {
+      const result = await api.listAiModels({
+        provider: byok.provider,
+        apiKey: byok.apiKey.trim() || undefined,
+        baseUrl: byok.baseUrl.trim() || undefined,
+      });
+      if (result.ok && result.models.length > 0) {
+        setDiscoveredModels(result.models);
+        setCustomModelInput(false);
+        const current = byok.model.trim();
+        const nextModel = result.models.includes(current) ? current : result.models[0]!;
+        if (nextModel !== current) {
+          setByok((prev) => ({ ...prev, model: nextModel }));
+        }
+        setConnTest({
+          ok: true,
+          provider: result.provider,
+          model: nextModel,
+          models: result.models,
+          autoSelectedModel: nextModel !== current,
+          latencyMs: result.latencyMs,
+        });
+      } else {
+        setDiscoveredModels([]);
+        setConnTest({
+          ok: false,
+          provider: result.provider,
+          model: byok.model,
+          models: [],
+          latencyMs: result.latencyMs,
+          error: result.error ?? 'Provider returned no models',
+        });
+      }
+    } catch (err) {
+      setConnTest({
+        ok: false,
+        provider: byok.provider,
+        model: byok.model,
+        models: [],
+        latencyMs: 0,
+        error: err instanceof Error ? err.message : 'Model discovery failed',
+      });
+    } finally {
+      setFetchingModels(false);
+    }
   };
 
   const handleTestConnection = async () => {
@@ -371,6 +443,13 @@ export function AiCfoDrawer({
         model: byok.model.trim() || undefined,
         baseUrl: byok.baseUrl.trim() || undefined,
       });
+      if (result.models && result.models.length > 0) {
+        setDiscoveredModels(result.models);
+        setCustomModelInput(false);
+      }
+      if (result.autoSelectedModel && result.model) {
+        setByok((prev) => ({ ...prev, model: result.model }));
+      }
       setConnTest(result);
     } catch (err) {
       setConnTest({
@@ -505,18 +584,60 @@ export function AiCfoDrawer({
                     />
                   </div>
 
-                  <label className="space-y-1">
-                    <span className="block font-medium" style={{ color: 'var(--text-muted)' }}>Model</span>
-                    <input
-                      type="text"
-                      value={byok.model}
-                      onChange={(e) => {
-                        setConnTest(null);
-                        setByok((p) => ({ ...p, model: e.target.value }));
-                      }}
-                      className="editorial-input font-mono-num w-full h-8 text-xs"
-                    />
-                  </label>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-medium" style={{ color: 'var(--text-muted)' }}>Model</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleFetchModels}
+                          disabled={fetchingModels || testingConn || !hasRemoteCredentials}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer disabled:opacity-40"
+                          style={{ color: 'var(--accent)' }}
+                          title="Fetch available models from provider"
+                        >
+                          <RefreshCw className={`w-2.5 h-2.5 ${fetchingModels ? 'animate-spin' : ''}`} />
+                          <span>{fetchingModels ? 'Fetching...' : 'Fetch'}</span>
+                        </button>
+                        {discoveredModels.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomModelInput((p) => !p)}
+                            className="text-[10px] font-medium cursor-pointer underline"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {customModelInput ? `List (${discoveredModels.length})` : 'Custom'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {discoveredModels.length > 0 && !customModelInput ? (
+                      <EditorialSelect
+                        ariaLabel="BYOK Model"
+                        value={byok.model}
+                        options={modelOptions}
+                        onChange={(nextModel) => {
+                          setConnTest(null);
+                          setByok((p) => ({ ...p, model: nextModel }));
+                        }}
+                        searchable
+                        size="md"
+                        className="w-full"
+                        menuWidth={300}
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        aria-label="BYOK Model"
+                        value={byok.model}
+                        onChange={(e) => {
+                          setConnTest(null);
+                          setByok((p) => ({ ...p, model: e.target.value }));
+                        }}
+                        className="editorial-input font-mono-num w-full h-8 text-xs"
+                      />
+                    )}
+                  </div>
                 </div>
 
                 {providerMeta.needsKey && (
@@ -547,6 +668,8 @@ export function AiCfoDrawer({
                       value={byok.baseUrl}
                       onChange={(e) => {
                         setConnTest(null);
+                        setDiscoveredModels([]);
+                        setCustomModelInput(false);
                         setByok((p) => ({ ...p, baseUrl: e.target.value }));
                       }}
                       placeholder={byok.provider === 'ollama' ? 'http://localhost:11434' : 'https://api.example.com/v1'}
@@ -559,12 +682,12 @@ export function AiCfoDrawer({
                   <button
                     type="button"
                     onClick={handleTestConnection}
-                    disabled={testingConn || !hasRemoteCredentials}
+                    disabled={testingConn || fetchingModels || !hasRemoteCredentials}
                     className="editorial-btn h-7 text-xs"
                     style={{ color: 'var(--accent)', borderColor: 'var(--accent)' }}
                   >
                     <PlugZap className="w-3 h-3" />
-                    <span>{testingConn ? 'Testing...' : 'Test Connection'}</span>
+                    <span>{testingConn ? 'Discovering & Testing...' : 'Test Connection'}</span>
                   </button>
                   <button type="button" onClick={handleClearByok} className="editorial-btn h-7 text-xs" style={{ color: 'var(--crimson)' }}>
                     <Trash2 className="w-3 h-3" />
@@ -589,7 +712,10 @@ export function AiCfoDrawer({
                     <div className="min-w-0">
                       {connTest.ok ? (
                         <span className="font-mono-num font-semibold">
-                          Connected • {connTest.model} • {connTest.latencyMs}ms
+                          Connected • {connTest.model}
+                          {connTest.autoSelectedModel ? ' (auto)' : ''}
+                          {connTest.models?.length ? ` • ${connTest.models.length} models` : ''}
+                          {' '}• {connTest.latencyMs}ms
                           {connTest.tokensUsed ? ` • ${connTest.tokensUsed} tok` : ''}
                         </span>
                       ) : (

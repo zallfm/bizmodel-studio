@@ -76,6 +76,14 @@ export function normalizeOpenAiCompatUrl(baseUrl: string): string {
   return `${trimmed}/chat/completions`;
 }
 
+export function normalizeOpenAiModelsUrl(baseUrl: string): string {
+  const trimmed = stripTrailingSlashes(baseUrl.trim()).replace(/\/chat\/completions$/i, '');
+  if (/\/models$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/models`;
+}
+
 export function normalizeAnthropicUrl(baseUrl: string): string {
   const trimmed = stripTrailingSlashes(baseUrl.trim());
   if (/\/messages$/i.test(trimmed)) {
@@ -85,6 +93,38 @@ export function normalizeAnthropicUrl(baseUrl: string): string {
     return `${trimmed}/messages`;
   }
   return `${trimmed}/v1/messages`;
+}
+
+export function normalizeAnthropicModelsUrl(baseUrl: string): string {
+  const trimmed = stripTrailingSlashes(baseUrl.trim()).replace(/\/messages$/i, '');
+  if (/\/models$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/\/v\d+$/i.test(trimmed)) {
+    return `${trimmed}/models`;
+  }
+  return `${trimmed}/v1/models`;
+}
+
+const NON_CHAT_MODEL_RE =
+  /(embed|whisper|tts|dall-e|moderation|rerank|transcribe|audio|image-gen|bge-)/i;
+
+export function pickPreferredChatModel(models: readonly string[]): string | undefined {
+  if (models.length === 0) return undefined;
+  return models.find((m) => !NON_CHAT_MODEL_RE.test(m)) ?? models[0];
+}
+
+function dedupeModelIds(ids: readonly (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    const id = raw?.trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
 }
 
 export function sanitizeSecretError(message: string, secret?: string): string {
@@ -145,6 +185,109 @@ export class ByokAiAdapter implements AiAdvisorPort {
       return true;
     }
     return Boolean(this.apiKey && this.apiKey.trim().length > 0);
+  }
+
+  async listModels(timeoutMs = 20_000): Promise<string[]> {
+    const provider: ByokProvider = this.provider ?? 'openai';
+    if (provider !== 'ollama' && (!this.apiKey || this.apiKey.trim().length === 0)) {
+      throw new Error(`API key is required for provider '${provider}'`);
+    }
+
+    const resolvedTimeout = resolveTimeoutMs(timeoutMs);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), resolvedTimeout);
+
+    try {
+      switch (provider) {
+        case 'ollama': {
+          const rootUrl = normalizeOllamaBaseUrl(this.baseUrl);
+          const res = await fetch(`${rootUrl}/api/tags`, {
+            method: 'GET',
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`ollama HTTP ${res.status}: ${text.slice(0, 200)}`);
+          }
+          const json = (await res.json()) as {
+            models?: Array<{ name?: string; model?: string }>;
+          };
+          return dedupeModelIds((json.models ?? []).map((m) => m.name ?? m.model));
+        }
+        case 'anthropic': {
+          const url = normalizeAnthropicModelsUrl(this.baseUrl?.trim() || DEFAULT_ANTHROPIC_URL);
+          const res = await fetch(url, {
+            method: 'GET',
+            signal: controller.signal,
+            headers: {
+              'x-api-key': this.apiKey ?? '',
+              'anthropic-version': '2023-06-01',
+            },
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`anthropic HTTP ${res.status}: ${text.slice(0, 200)}`);
+          }
+          const json = (await res.json()) as { data?: Array<{ id?: string }> };
+          return dedupeModelIds((json.data ?? []).map((m) => m.id));
+        }
+        case 'gemini': {
+          const base = stripTrailingSlashes(this.baseUrl?.trim() || DEFAULT_GEMINI_URL);
+          const url = `${base}/models?key=${encodeURIComponent(this.apiKey ?? '')}`;
+          const res = await fetch(url, {
+            method: 'GET',
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`gemini HTTP ${res.status}: ${text.slice(0, 200)}`);
+          }
+          const json = (await res.json()) as {
+            models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+          };
+          const chatModels = (json.models ?? []).filter(
+            (m) =>
+              !Array.isArray(m.supportedGenerationMethods) ||
+              m.supportedGenerationMethods.includes('generateContent'),
+          );
+          return dedupeModelIds(chatModels.map((m) => m.name?.replace(/^models\//, '')));
+        }
+        case 'openai-compatible':
+        case 'openrouter':
+        case 'openai':
+        default: {
+          const fallbackUrl =
+            provider === 'openai' ? DEFAULT_OPENAI_URL : DEFAULT_OPENROUTER_URL;
+          const url = normalizeOpenAiModelsUrl(this.baseUrl?.trim() || fallbackUrl);
+          const res = await fetch(url, {
+            method: 'GET',
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${this.apiKey ?? ''}`,
+            },
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`${provider} HTTP ${res.status}: ${text.slice(0, 200)}`);
+          }
+          const json = (await res.json()) as { data?: Array<{ id?: string }> };
+          return dedupeModelIds((json.data ?? []).map((m) => m.id));
+        }
+      }
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        throw new Error(
+          `${provider} model list request timed out after ${Math.round(resolvedTimeout / 1000)}s`,
+        );
+      }
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      throw new Error(sanitizeSecretError(rawMsg, this.apiKey));
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async advise(

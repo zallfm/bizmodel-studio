@@ -121,9 +121,25 @@ export interface AiConnectionTestResponse {
   ok: boolean;
   provider: string;
   model: string;
+  models?: string[] | undefined;
+  autoSelectedModel?: boolean | undefined;
   latencyMs: number;
   preview?: string | undefined;
   tokensUsed?: number | undefined;
+  error?: string | undefined;
+}
+
+export interface AiListModelsPayload {
+  provider?: ByokProvider | undefined;
+  apiKey?: string | undefined;
+  baseUrl?: string | undefined;
+}
+
+export interface AiListModelsResponse {
+  ok: boolean;
+  provider: string;
+  models: string[];
+  latencyMs: number;
   error?: string | undefined;
 }
 
@@ -527,7 +543,15 @@ export const api = {
     );
   },
 
-  // 28. POST /api/v1/ai/test
+  // 28. POST /api/v1/ai/models
+  listAiModels(payload: AiListModelsPayload): Promise<AiListModelsResponse> {
+    return requestJson<AiListModelsResponse>('/api/v1/ai/models', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // 29. POST /api/v1/ai/test
   testAiConnection(payload: AiConnectionTestPayload): Promise<AiConnectionTestResponse> {
     return requestJson<AiConnectionTestResponse>('/api/v1/ai/test', {
       method: 'POST',
@@ -535,7 +559,7 @@ export const api = {
     });
   },
 
-  // 29. POST /api/v1/models/{id}/ai/advise
+  // 30. POST /api/v1/models/{id}/ai/advise
   runAiAdvisory(id: string, payload: AiAdvisePayload): Promise<AiAdvisoryResponse> {
     return requestJson<AiAdvisoryResponse>(
       `/api/v1/models/${encodeURIComponent(id)}/ai/advise`,

@@ -899,6 +899,25 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/ai/models:
+    post:
+      tags: [Skills & AI]
+      summary: Discover available LLM models from configured BYOK provider endpoint
+      operationId: listAiModels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiListModelsRequest"
+      responses:
+        "200":
+          description: Model discovery outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiListModelsResponse"
+
   /api/v1/ai/test:
     post:
       tags: [Skills & AI]
@@ -1723,6 +1742,34 @@ components:
         baseUrl:
           type: string
 
+    AiListModelsRequest:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic, gemini, ollama, openai-compatible]
+        apiKey:
+          type: string
+        baseUrl:
+          type: string
+
+    AiListModelsResponse:
+      type: object
+      required: [ok, provider, models, latencyMs]
+      properties:
+        ok:
+          type: boolean
+        provider:
+          type: string
+        models:
+          type: array
+          items:
+            type: string
+        latencyMs:
+          type: integer
+        error:
+          type: string
+
     AiConnectionTestRequest:
       type: object
       properties:
@@ -1746,6 +1793,12 @@ components:
           type: string
         model:
           type: string
+        models:
+          type: array
+          items:
+            type: string
+        autoSelectedModel:
+          type: boolean
         latencyMs:
           type: integer
         preview:

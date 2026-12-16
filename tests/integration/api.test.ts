@@ -4,8 +4,11 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   ByokAiAdapter,
+  normalizeAnthropicModelsUrl,
   normalizeAnthropicUrl,
   normalizeOpenAiCompatUrl,
+  normalizeOpenAiModelsUrl,
+  pickPreferredChatModel,
 } from '../../src/infrastructure/llm/byok-ai-adapter.js';
 import { createHttpServer } from '../../src/interfaces/http/server.js';
 
@@ -47,7 +50,7 @@ describe('HTTP REST API Integration Tests', () => {
 
     const docsJson = await app.inject({ method: 'GET', url: '/docs/json' });
     expect(docsJson.statusCode).toBe(200);
-    expect(Object.keys(docsJson.json().paths)).toHaveLength(26);
+    expect(Object.keys(docsJson.json().paths)).toHaveLength(27);
 
     const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
     expect(tpl.statusCode).toBe(200);
@@ -367,18 +370,27 @@ describe('HTTP REST API Integration Tests', () => {
       fetchSpy.mockRestore();
     }
 
-    // Verify URL normalization + OpenAI-compat reasoning_content / multipart + fallbackReason transparency
+    // Verify URL normalization + OpenAI-compat reasoning_content + model discovery & auto-selection
     expect(normalizeOpenAiCompatUrl('https://api.example.com/v1/')).toBe(
       'https://api.example.com/v1/chat/completions',
     );
     expect(normalizeOpenAiCompatUrl('https://api.example.com/v1/chat/completions')).toBe(
       'https://api.example.com/v1/chat/completions',
     );
+    expect(normalizeOpenAiModelsUrl('https://api.example.com/v1/chat/completions')).toBe(
+      'https://api.example.com/v1/models',
+    );
     expect(normalizeAnthropicUrl('https://api.anthropic.com')).toBe(
       'https://api.anthropic.com/v1/messages',
     );
     expect(normalizeAnthropicUrl('https://api.anthropic.com/v1')).toBe(
       'https://api.anthropic.com/v1/messages',
+    );
+    expect(normalizeAnthropicModelsUrl('https://api.anthropic.com')).toBe(
+      'https://api.anthropic.com/v1/models',
+    );
+    expect(pickPreferredChatModel(['text-embedding-3-small', 'deepseek-v4.1-flash'])).toBe(
+      'deepseek-v4.1-flash',
     );
 
     const compatSpy = vi
@@ -417,11 +429,41 @@ describe('HTTP REST API Integration Tests', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
+            data: [{ id: 'text-embedding-3-small' }, { id: 'deepseek-v4.1-flash' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
             choices: [{ message: { content: 'OK' } }],
             usage: { total_tokens: 12 },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ id: 'gpt-6-luna:flex' }, { id: 'deepseek-v4.1-flash' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            models: [{ name: 'llama3.1' }, { name: 'qwen2.5:14b' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response('Unauthorized Bearer bad-secret-mock', {
+          status: 401,
+          headers: { 'Content-Type': 'text/plain' },
+        }),
       );
     try {
       const compatAdapter = new ByokAiAdapter({
@@ -472,19 +514,67 @@ describe('HTTP REST API Integration Tests', () => {
       expect(fallbackRes.json().fallbackReason).toContain('HTTP 401');
       expect(fallbackRes.json().fallbackReason).not.toContain('secret-mock-token');
 
+      // /api/v1/ai/test discovers /models first and auto-selects chat model over invalid default
       const testConnRes = await app.inject({
         method: 'POST',
         url: '/api/v1/ai/test',
         payload: {
           provider: 'openai-compatible',
           baseUrl: 'https://mock.compat.local/v1',
-          model: 'mock-model',
+          model: 'openai/gpt-4o-mini',
           apiKey: 'mock-key-4',
         },
       });
       expect(testConnRes.statusCode).toBe(200);
       expect(testConnRes.json().ok).toBe(true);
+      expect(testConnRes.json().autoSelectedModel).toBe(true);
+      expect(testConnRes.json().model).toBe('deepseek-v4.1-flash');
+      expect(testConnRes.json().models).toEqual(['text-embedding-3-small', 'deepseek-v4.1-flash']);
       expect(testConnRes.json().preview).toBe('OK');
+
+      // /api/v1/ai/models returns discovered model list for openai-compatible & ollama
+      const modelsCompatRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/models',
+        payload: {
+          provider: 'openai-compatible',
+          baseUrl: 'https://mock.compat.local/v1',
+          apiKey: 'mock-key-5',
+        },
+      });
+      expect(modelsCompatRes.statusCode).toBe(200);
+      expect(modelsCompatRes.json().ok).toBe(true);
+      expect(modelsCompatRes.json().models).toEqual(['gpt-6-luna:flex', 'deepseek-v4.1-flash']);
+
+      const modelsOllamaRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/models',
+        payload: {
+          provider: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434/v1',
+        },
+      });
+      expect(modelsOllamaRes.statusCode).toBe(200);
+      expect(modelsOllamaRes.json().ok).toBe(true);
+      expect(modelsOllamaRes.json().models).toEqual(['llama3.1', 'qwen2.5:14b']);
+
+      // /api/v1/ai/test short-circuits immediately when /models returns HTTP 401
+      const callCountBefore401 = compatSpy.mock.calls.length;
+      const authFailTest = await app.inject({
+        method: 'POST',
+        url: '/api/v1/ai/test',
+        payload: {
+          provider: 'openai-compatible',
+          baseUrl: 'https://mock.compat.local/v1',
+          model: 'openai/gpt-4o-mini',
+          apiKey: 'bad-secret-mock',
+        },
+      });
+      expect(authFailTest.statusCode).toBe(200);
+      expect(authFailTest.json().ok).toBe(false);
+      expect(authFailTest.json().error).toContain('HTTP 401');
+      expect(authFailTest.json().error).not.toContain('bad-secret-mock');
+      expect(compatSpy.mock.calls.length - callCountBefore401).toBe(1);
 
       const missingKeyTest = await app.inject({
         method: 'POST',
