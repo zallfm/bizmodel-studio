@@ -3,12 +3,15 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Trash2, Upload } from 'lucide-react';
 import type {
   ActualsVarianceReport,
+  ActualsVarianceRow,
   BusinessModel,
+  CapTableRoundSnapshot,
   CapTableWaterfallResult,
+  CohortRetentionRow,
   Department,
   FundraisingInstrument,
   FundraisingRound,
@@ -19,6 +22,12 @@ import type {
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
 import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
+import { getCached, setCached } from '../../utils/view-cache.js';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableFilterGroup,
+} from '../ui/DataTable.js';
 import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 const DEPARTMENT_OPTIONS: SelectOption<Department>[] = [
@@ -52,7 +61,91 @@ export interface PnlCohortsWorkbenchProps {
 
 type PeriodGranularity = 'monthly' | 'quarterly' | 'annual';
 
+const PNL_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [6, 12, 24, 36, 'all'];
+const COHORT_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [6, 12, 24, 36, 'all'];
+const HEADCOUNT_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [5, 10, 25, 'all'];
+const CAP_TABLE_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [5, 10, 'all'];
+const VARIANCE_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [6, 12, 'all'];
+
+const PNL_TH_CLASS =
+  '!text-[9.5px] !tracking-normal [&_.editorial-th-sort-btn]:!px-0.5 2xl:[&_.editorial-th-sort-btn]:!px-1.5 [&_.editorial-th-sort-btn]:!py-1.5 [&_.editorial-th-sort-btn]:!gap-0.5 [&_.editorial-th-sort-btn_svg]:!w-2.5 [&_.editorial-th-sort-btn_svg]:!h-2.5';
+const PNL_TD_CLASS =
+  '!px-0.5 2xl:!px-1.5 !py-1.5 !text-[10px] 2xl:!text-xs whitespace-nowrap font-mono-num';
+
+const PNL_FILTER_GROUPS: readonly DataTableFilterGroup<AggregatedPnlRow>[] = [
+  {
+    id: 'ebitdaHealth',
+    label: 'EBITDA Health',
+    kind: 'pills',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: 'All' },
+      { value: 'positive', label: 'EBITDA ≥ 0' },
+      { value: 'negative', label: 'EBITDA < 0' },
+    ],
+    predicate: (row, selected) => {
+      if (selected === 'positive') return row.ebitda >= 0;
+      if (selected === 'negative') return row.ebitda < 0;
+      return true;
+    },
+  },
+];
+
+const HEADCOUNT_FILTER_GROUPS: readonly DataTableFilterGroup<HeadcountRole>[] = [
+  {
+    id: 'department',
+    label: 'Department',
+    kind: 'select',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: 'All Departments' },
+      { value: 'R&D', label: 'R&D' },
+      { value: 'S&M', label: 'S&M' },
+      { value: 'G&A', label: 'G&A' },
+      { value: 'COGS', label: 'COGS' },
+    ],
+    predicate: (role, selected) => (selected === 'all' ? true : role.department === selected),
+  },
+];
+
+const CAP_TABLE_FILTER_GROUPS: readonly DataTableFilterGroup<CapTableRoundSnapshot>[] = [
+  {
+    id: 'instrument',
+    label: 'Instrument',
+    kind: 'select',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: 'All Instruments' },
+      { value: 'founding', label: 'Founding' },
+      { value: 'priced', label: 'Priced Equity' },
+      { value: 'safe_post_money', label: 'Post-Money SAFE' },
+      { value: 'safe_pre_money', label: 'Pre-Money SAFE' },
+    ],
+    predicate: (snap, selected) => (selected === 'all' ? true : snap.instrument === selected),
+  },
+];
+
+const VARIANCE_FILTER_GROUPS: readonly DataTableFilterGroup<ActualsVarianceRow>[] = [
+  {
+    id: 'variance',
+    label: 'Variance',
+    kind: 'pills',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: 'All' },
+      { value: 'favorable', label: 'Favorable' },
+      { value: 'unfavorable', label: 'Unfavorable' },
+    ],
+    predicate: (row, selected) => {
+      if (selected === 'favorable') return row.mrr.favorable;
+      if (selected === 'unfavorable') return !row.mrr.favorable;
+      return true;
+    },
+  },
+];
+
 interface AggregatedPnlRow {
+  periodIndex: number;
   label: string;
   customers: number;
   newCustomers: number;
@@ -81,6 +174,7 @@ interface AggregatedPnlRow {
 function aggregateRows(rows: readonly MonthlyFinancialRow[], granularity: PeriodGranularity): AggregatedPnlRow[] {
   if (granularity === 'monthly') {
     return rows.map((r) => ({
+      periodIndex: r.month,
       label: `M${r.month}`,
       customers: r.customers,
       newCustomers: r.newCustomers,
@@ -123,6 +217,7 @@ function aggregateRows(rows: readonly MonthlyFinancialRow[], granularity: Period
     const grossProfit = sum((r) => r.grossProfit);
 
     result.push({
+      periodIndex: Math.floor(i / chunkSize) + 1,
       label: `${prefix}${Math.floor(i / chunkSize) + 1}`,
       customers: last.customers,
       newCustomers: sum((r) => r.newCustomers),
@@ -196,7 +291,9 @@ export function PnlCohortsWorkbench({
 }: PnlCohortsWorkbenchProps) {
   const cur = model.metadata.currency;
   const [granularity, setGranularity] = useState<PeriodGranularity>('quarterly');
-  const [cohortLimit, setCohortLimit] = useState<number>(12);
+
+  const varianceCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:variance`;
+  const capTableCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:capTable`;
 
   // Headcount CRUD local draft
   const [rolesDraft, setRolesDraft] = useState<HeadcountRole[]>(model.headcount.roles);
@@ -207,24 +304,27 @@ export function PnlCohortsWorkbench({
   // Fundraising & Cap Table CRUD local draft
   const [roundsDraft, setRoundsDraft] = useState<FundraisingRound[]>(model.fundraising);
   const [roundsSaving, setRoundsSaving] = useState(false);
-  const [capTable, setCapTable] = useState<CapTableWaterfallResult | null>(null);
+  const [capTable, setCapTable] = useState<CapTableWaterfallResult | null>(
+    () => getCached<CapTableWaterfallResult>(capTableCacheKey) ?? null,
+  );
+
+  // Actuals CSV state
+  const [actualsCsvText, setActualsCsvText] = useState<string>('');
+  const [varianceReport, setVarianceReport] = useState<ActualsVarianceReport | null>(() =>
+    model.actuals && model.actuals.length > 0
+      ? (getCached<ActualsVarianceReport>(varianceCacheKey) ?? null)
+      : null,
+  );
+  const [actualsError, setActualsError] = useState<string | null>(null);
+  const [importingActuals, setImportingActuals] = useState(false);
 
   // Sync local drafts if active model ID or updatedAt changes
-  const [syncedModelKey, setSyncedModelKey] = useState<string>(`${model.metadata.id}:${model.metadata.updatedAt}`);
-  const currentModelKey = `${model.metadata.id}:${model.metadata.updatedAt}`;
-  if (syncedModelKey !== currentModelKey) {
-    setSyncedModelKey(currentModelKey);
+  useEffect(() => {
     setRolesDraft(model.headcount.roles);
     setFullyLoadedMult(model.headcount.fullyLoadedMultiplier);
     setAnnualRaisePct(model.headcount.annualRaisePct);
     setRoundsDraft(model.fundraising);
-  }
-
-  // Actuals CSV state
-  const [actualsCsvText, setActualsCsvText] = useState<string>('');
-  const [varianceReport, setVarianceReport] = useState<ActualsVarianceReport | null>(null);
-  const [actualsError, setActualsError] = useState<string | null>(null);
-  const [importingActuals, setImportingActuals] = useState(false);
+  }, [model.metadata.id, model.metadata.updatedAt]);
 
   // Auto-load Budget vs. Actuals Variance when model has pre-seeded or saved actuals
   useEffect(() => {
@@ -232,11 +332,19 @@ export function PnlCohortsWorkbench({
       setVarianceReport(null);
       return;
     }
+    const cached = getCached<ActualsVarianceReport>(varianceCacheKey);
+    if (cached) {
+      setVarianceReport(cached);
+      return;
+    }
     let cancelled = false;
     api
       .getActualsVariance(model.metadata.id, scenario)
       .then((report) => {
-        if (!cancelled) setVarianceReport(report);
+        if (!cancelled) {
+          setCached(varianceCacheKey, report);
+          setVarianceReport(report);
+        }
       })
       .catch(() => {
         if (!cancelled) setVarianceReport(null);
@@ -244,15 +352,23 @@ export function PnlCohortsWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [model.metadata.id, model.metadata.updatedAt, model.actuals?.length, scenario]);
+  }, [model.metadata.id, model.actuals?.length, scenario, varianceCacheKey]);
 
   // Auto-load Cap Table Ownership Waterfall
   useEffect(() => {
+    const cached = getCached<CapTableWaterfallResult>(capTableCacheKey);
+    if (cached) {
+      setCapTable(cached);
+      return;
+    }
     let cancelled = false;
     api
       .getCapTable(model.metadata.id)
       .then((res) => {
-        if (!cancelled) setCapTable(res);
+        if (!cancelled) {
+          setCached(capTableCacheKey, res);
+          setCapTable(res);
+        }
       })
       .catch(() => {
         if (!cancelled) setCapTable(null);
@@ -260,16 +376,11 @@ export function PnlCohortsWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [model.metadata.id, model.metadata.updatedAt]);
+  }, [model.metadata.id, capTableCacheKey]);
 
   const pnlRows = useMemo(
     () => aggregateRows(projection.monthlyRows, granularity),
     [projection.monthlyRows, granularity],
-  );
-
-  const visibleCohorts = useMemo(
-    () => projection.retentionMatrix.slice(0, cohortLimit),
-    [projection.retentionMatrix, cohortLimit],
   );
 
   const handleAddRole = () => {
@@ -287,15 +398,15 @@ export function PnlCohortsWorkbench({
     ]);
   };
 
-  const handleUpdateRole = (index: number, patch: Partial<HeadcountRole>) => {
+  const handleUpdateRole = useCallback((roleId: string, patch: Partial<HeadcountRole>) => {
     setRolesDraft((prev) =>
-      prev.map((r, i) => (i === index ? { ...r, ...patch } : r)),
+      prev.map((r) => (r.id === roleId ? { ...r, ...patch } : r)),
     );
-  };
+  }, []);
 
-  const handleDeleteRole = (index: number) => {
-    setRolesDraft((prev) => prev.filter((_, i) => i !== index));
-  };
+  const handleDeleteRole = useCallback((roleId: string) => {
+    setRolesDraft((prev) => prev.filter((r) => r.id !== roleId));
+  }, []);
 
   const handleSaveHeadcount = async () => {
     setHcSaving(true);
@@ -330,15 +441,15 @@ export function PnlCohortsWorkbench({
     ]);
   };
 
-  const handleUpdateRound = (index: number, patch: Partial<FundraisingRound>) => {
+  const handleUpdateRound = useCallback((roundId: string, patch: Partial<FundraisingRound>) => {
     setRoundsDraft((prev) =>
-      prev.map((r, i) => (i === index ? { ...r, ...patch } : r)),
+      prev.map((r) => (r.id === roundId ? { ...r, ...patch } : r)),
     );
-  };
+  }, []);
 
-  const handleDeleteRound = (index: number) => {
-    setRoundsDraft((prev) => prev.filter((_, i) => i !== index));
-  };
+  const handleDeleteRound = useCallback((roundId: string) => {
+    setRoundsDraft((prev) => prev.filter((r) => r.id !== roundId));
+  }, []);
 
   const handleSaveRounds = async () => {
     setRoundsSaving(true);
@@ -378,6 +489,10 @@ export function PnlCohortsWorkbench({
       const report = await api.importActualsCsv(model.metadata.id, actualsCsvText, true, scenario);
       setVarianceReport(report);
       const refreshed = await api.getModel(model.metadata.id);
+      setCached(
+        `${refreshed.metadata.id}:${refreshed.metadata.updatedAt}:${scenario}:variance`,
+        report,
+      );
       onModelRefreshed(refreshed);
     } catch (err) {
       setActualsError(err instanceof Error ? err.message : 'Failed to import actuals CSV');
@@ -385,6 +500,608 @@ export function PnlCohortsWorkbench({
       setImportingActuals(false);
     }
   };
+
+  const pnlColumns = useMemo<DataTableColumn<AggregatedPnlRow>[]>(
+    () => [
+      {
+        id: 'label',
+        header: 'Period',
+        sortable: true,
+        sortValue: (r) => r.periodIndex,
+        searchValue: (r) => r.label,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: `${PNL_TD_CLASS} font-semibold`,
+        render: (r) => r.label,
+      },
+      {
+        id: 'customers',
+        header: 'Cust',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.customers,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => Math.round(r.customers),
+      },
+      {
+        id: 'mrr',
+        header: 'MRR',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.mrr,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatMoney(r.mrr, cur),
+      },
+      {
+        id: 'arr',
+        header: 'ARR',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.arr,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: `${PNL_TD_CLASS} font-medium`,
+        render: (r) => formatMoney(r.arr, cur),
+      },
+      {
+        id: 'revenue',
+        header: 'Rev',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.revenue,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatMoney(r.revenue, cur),
+      },
+      {
+        id: 'cashCollected',
+        header: 'Cash In',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.cashCollected,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatMoney(r.cashCollected, cur),
+      },
+      {
+        id: 'deferredRevenueDelta',
+        header: 'Def Δ',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.deferredRevenueDelta,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => (
+          <span style={{ color: r.deferredRevenueDelta < 0 ? 'var(--amber)' : 'var(--accent)' }}>
+            {formatMoney(r.deferredRevenueDelta, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'endingDeferredRevenue',
+        header: 'Def Rev',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.endingDeferredRevenue,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatMoney(r.endingDeferredRevenue, cur),
+      },
+      {
+        id: 'cogs',
+        header: 'COGS',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.cogs,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatMoney(r.cogs, cur),
+      },
+      {
+        id: 'grossMarginPct',
+        header: 'GM %',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.grossMarginPct,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatPct(r.grossMarginPct, 1),
+      },
+      {
+        id: 'totalOpex',
+        header: 'OpEx',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.totalOpex,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => formatMoney(r.totalOpex, cur),
+      },
+      {
+        id: 'headcount',
+        header: 'FTE',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.headcount,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => r.headcount,
+      },
+      {
+        id: 'ebitda',
+        header: 'EBITDA',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.ebitda,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: `${PNL_TD_CLASS} font-medium`,
+        render: (r) => (
+          <span style={{ color: r.ebitda < 0 ? 'var(--crimson)' : 'var(--accent)' }}>
+            {formatMoney(r.ebitda, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'operatingCashFlow',
+        header: 'Op CF',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.operatingCashFlow,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: PNL_TD_CLASS,
+        render: (r) => (
+          <span style={{ color: r.operatingCashFlow < 0 ? 'var(--crimson)' : 'var(--accent)' }}>
+            {formatMoney(r.operatingCashFlow, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'endingCash',
+        header: 'End Cash',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.endingCash,
+        headerClassName: PNL_TH_CLASS,
+        cellClassName: `${PNL_TD_CLASS} font-semibold`,
+        render: (r) => (
+          <span style={{ color: r.endingCash <= 0 ? 'var(--crimson)' : 'var(--text-primary)' }}>
+            {formatMoney(r.endingCash, cur)}
+          </span>
+        ),
+      },
+    ],
+    [cur],
+  );
+
+  const cohortColumns = useMemo<DataTableColumn<CohortRetentionRow>[]>(() => {
+    const baseCols: DataTableColumn<CohortRetentionRow>[] = [
+      {
+        id: 'cohortMonth',
+        header: 'Cohort',
+        sortable: true,
+        sortValue: (c) => c.cohortMonth,
+        searchValue: (c) => `M${c.cohortMonth}`,
+        cellClassName: 'font-mono-num font-semibold whitespace-nowrap',
+        render: (c) => `M${c.cohortMonth}`,
+      },
+      {
+        id: 'initialCustomers',
+        header: 'New Cust',
+        align: 'right',
+        sortable: true,
+        sortValue: (c) => c.initialCustomers,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (c) => c.initialCustomers.toFixed(1),
+      },
+      {
+        id: 'initialMrr',
+        header: 'Init MRR',
+        align: 'right',
+        sortable: true,
+        sortValue: (c) => c.initialMrr,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (c) => formatMoney(c.initialMrr, cur),
+      },
+    ];
+
+    const monthCols: DataTableColumn<CohortRetentionRow>[] = Array.from({ length: 13 }, (_, idx) => ({
+      id: `M${idx}`,
+      header: `M${idx}`,
+      align: 'right',
+      sortable: idx === 1 || idx === 6 || idx === 12,
+      sortValue: (c) => c.retentionPcts[idx],
+      headerClassName: 'font-mono-num',
+      cellClassName: '!px-1 !py-1 font-mono-num text-xs font-medium whitespace-nowrap',
+      render: (c) => {
+        const val = c.retentionPcts[idx] ?? null;
+        return (
+          <span
+            className="block rounded px-1.5 py-0.5 text-right"
+            style={retentionCellStyle(val)}
+          >
+            {val !== null ? `${val.toFixed(0)}%` : '—'}
+          </span>
+        );
+      },
+    }));
+
+    return [...baseCols, ...monthCols];
+  }, [cur]);
+
+  const headcountColumns = useMemo<DataTableColumn<HeadcountRole>[]>(
+    () => [
+      {
+        id: 'title',
+        header: 'Role Title',
+        sortable: true,
+        sortValue: (role) => role.title,
+        searchValue: (role) => role.title,
+        render: (role) => (
+          <input
+            type="text"
+            value={role.title}
+            onChange={(e) => handleUpdateRole(role.id, { title: e.target.value })}
+            className="editorial-input h-7 w-40 text-xs"
+          />
+        ),
+      },
+      {
+        id: 'department',
+        header: 'Dept',
+        sortable: true,
+        sortValue: (role) => role.department,
+        searchValue: (role) => role.department,
+        render: (role) => (
+          <EditorialSelect
+            ariaLabel={`Department for ${role.title}`}
+            value={role.department}
+            options={DEPARTMENT_OPTIONS}
+            onChange={(department) => handleUpdateRole(role.id, { department })}
+            size="sm"
+            className="w-24"
+          />
+        ),
+      },
+      {
+        id: 'baseAnnualSalary',
+        header: `Base Salary (${cur})`,
+        align: 'right',
+        sortable: true,
+        sortValue: (role) => role.baseAnnualSalary,
+        render: (role) => (
+          <input
+            type="number"
+            step="any"
+            value={role.baseAnnualSalary}
+            onChange={(e) =>
+              handleUpdateRole(role.id, {
+                baseAnnualSalary: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-24 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'startMonth',
+        header: 'Start Mo',
+        align: 'right',
+        sortable: true,
+        sortValue: (role) => role.startMonth,
+        render: (role) => (
+          <input
+            type="number"
+            step="1"
+            value={role.startMonth}
+            onChange={(e) =>
+              handleUpdateRole(role.id, {
+                startMonth: Math.max(1, Math.round(Number(e.target.value) || 1)),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'baseCount',
+        header: 'Base FTE',
+        align: 'right',
+        sortable: true,
+        sortValue: (role) => role.baseCount,
+        render: (role) => (
+          <input
+            type="number"
+            step="1"
+            value={role.baseCount}
+            onChange={(e) =>
+              handleUpdateRole(role.id, {
+                baseCount: Math.max(0, Math.round(Number(e.target.value) || 0)),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'triggerMetric',
+        header: 'Milestone Trigger',
+        sortable: false,
+        searchValue: (role) =>
+          role.triggerMetric === 'mrr'
+            ? 'Every +MRR mrr'
+            : role.triggerMetric === 'customers'
+              ? 'Every +Customers customers'
+              : 'Fixed',
+        render: (role) => (
+          <EditorialSelect
+            ariaLabel={`Milestone trigger for ${role.title}`}
+            value={role.triggerMetric ?? ''}
+            options={MILESTONE_TRIGGER_OPTIONS}
+            onChange={(val) => {
+              if (val === 'mrr' || val === 'customers') {
+                handleUpdateRole(role.id, {
+                  triggerMetric: val,
+                  triggerStep: role.triggerStep ?? (val === 'mrr' ? 25000 : 100),
+                  maxCount: role.maxCount ?? 10,
+                });
+              } else {
+                handleUpdateRole(role.id, {
+                  triggerMetric: undefined,
+                  triggerStep: undefined,
+                  maxCount: undefined,
+                });
+              }
+            }}
+            size="sm"
+            className="w-40"
+            menuWidth={180}
+          />
+        ),
+      },
+      {
+        id: 'triggerStep',
+        header: 'Step Threshold',
+        align: 'right',
+        sortable: false,
+        render: (role) =>
+          role.triggerMetric ? (
+            <input
+              type="number"
+              step="any"
+              value={role.triggerStep ?? 0}
+              onChange={(e) =>
+                handleUpdateRole(role.id, {
+                  triggerStep: Math.max(1, Number(e.target.value) || 1),
+                })
+              }
+              className="editorial-input font-mono-num h-7 w-24 text-right text-xs"
+            />
+          ) : (
+            <span style={{ color: 'var(--text-faint)' }}>—</span>
+          ),
+      },
+      {
+        id: 'maxCount',
+        header: 'Max FTE',
+        align: 'right',
+        sortable: false,
+        render: (role) =>
+          role.triggerMetric ? (
+            <input
+              type="number"
+              step="1"
+              value={role.maxCount ?? 10}
+              onChange={(e) =>
+                handleUpdateRole(role.id, {
+                  maxCount: Math.max(1, Math.round(Number(e.target.value) || 1)),
+                })
+              }
+              className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+            />
+          ) : (
+            <span style={{ color: 'var(--text-faint)' }}>—</span>
+          ),
+      },
+      {
+        id: 'actions',
+        header: 'Action',
+        align: 'right',
+        sortable: false,
+        render: (role) => (
+          <button
+            type="button"
+            onClick={() => handleDeleteRole(role.id)}
+            className="editorial-btn h-7 px-2 text-xs"
+            style={{ color: 'var(--crimson)' }}
+            title="Delete role"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        ),
+      },
+    ],
+    [cur, handleDeleteRole, handleUpdateRole],
+  );
+
+  const capTableColumns = useMemo<DataTableColumn<CapTableRoundSnapshot>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'Round',
+        sortable: false,
+        searchValue: (snap) => snap.name,
+        cellClassName: 'font-medium whitespace-nowrap',
+        render: (snap) => snap.name,
+      },
+      {
+        id: 'month',
+        header: 'Month',
+        align: 'right',
+        sortable: true,
+        sortValue: (snap) => snap.month,
+        searchValue: (snap) => `M${snap.month}`,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (snap) => `M${snap.month}`,
+      },
+      {
+        id: 'instrument',
+        header: 'Instrument',
+        sortable: false,
+        searchValue: (snap) => `${snap.instrument} ${instrumentLabel(snap.instrument)}`,
+        cellClassName: 'text-xs whitespace-nowrap',
+        render: (snap) => (
+          <span style={{ color: 'var(--text-muted)' }}>{instrumentLabel(snap.instrument)}</span>
+        ),
+      },
+      {
+        id: 'amount',
+        header: 'Raised',
+        align: 'right',
+        sortable: true,
+        sortValue: (snap) => snap.amount,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (snap) => (snap.amount > 0 ? formatMoney(snap.amount, cur) : '—'),
+      },
+      {
+        id: 'postMoneyValuation',
+        header: 'Post-Money Valuation',
+        align: 'right',
+        sortable: true,
+        sortValue: (snap) => snap.postMoneyValuation,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (snap) =>
+          snap.postMoneyValuation > 0 ? formatMoney(snap.postMoneyValuation, cur) : '—',
+      },
+      {
+        id: 'foundersPct',
+        header: 'Founders %',
+        align: 'right',
+        sortable: true,
+        sortValue: (snap) => snap.foundersPct,
+        cellClassName: 'font-mono-num font-semibold whitespace-nowrap',
+        render: (snap) => (
+          <span style={{ color: 'var(--accent)' }}>{formatPct(snap.foundersPct, 2)}</span>
+        ),
+      },
+      {
+        id: 'optionPoolPct',
+        header: 'Option Pool %',
+        align: 'right',
+        sortable: false,
+        sortValue: (snap) => snap.optionPoolPct,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (snap) => formatPct(snap.optionPoolPct, 2),
+      },
+      {
+        id: 'safeHoldersPct',
+        header: 'SAFE Holders %',
+        align: 'right',
+        sortable: false,
+        sortValue: (snap) => snap.safeHoldersPct,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (snap) => (
+          <span style={{ color: snap.safeHoldersPct > 0 ? 'var(--amber)' : 'var(--text-faint)' }}>
+            {formatPct(snap.safeHoldersPct, 2)}
+          </span>
+        ),
+      },
+      {
+        id: 'investorsPct',
+        header: 'Investors %',
+        align: 'right',
+        sortable: true,
+        sortValue: (snap) => snap.investorsPct,
+        cellClassName: 'font-mono-num font-medium whitespace-nowrap',
+        render: (snap) => formatPct(snap.investorsPct, 2),
+      },
+    ],
+    [cur],
+  );
+
+  const varianceColumns = useMemo<DataTableColumn<ActualsVarianceRow>[]>(
+    () => [
+      {
+        id: 'month',
+        header: 'Period',
+        sortable: true,
+        sortValue: (r) => r.month,
+        searchValue: (r) => `${r.period} M${r.month}`,
+        cellClassName: 'font-mono-num font-semibold whitespace-nowrap',
+        render: (r) => r.period,
+      },
+      {
+        id: 'mrr.planned',
+        header: 'Plan MRR',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.mrr.planned,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (r) => formatMoney(r.mrr.planned, cur),
+      },
+      {
+        id: 'mrr.actual',
+        header: 'Actual MRR',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.mrr.actual,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (r) => formatMoney(r.mrr.actual, cur),
+      },
+      {
+        id: 'mrr.variance',
+        header: 'MRR Var',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.mrr.variance,
+        cellClassName: 'font-mono-num font-medium whitespace-nowrap',
+        render: (r) => (
+          <span style={{ color: r.mrr.favorable ? 'var(--accent)' : 'var(--crimson)' }}>
+            {formatMoney(r.mrr.variance, cur)} ({formatPct(r.mrr.variancePct, 1)})
+          </span>
+        ),
+      },
+      {
+        id: 'revenue.variance',
+        header: 'Rev Var',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.revenue.variance,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (r) => (
+          <span style={{ color: r.revenue.favorable ? 'var(--accent)' : 'var(--crimson)' }}>
+            {formatMoney(r.revenue.variance, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'opex.variance',
+        header: 'OpEx Var',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.opex.variance,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (r) => (
+          <span style={{ color: r.opex.favorable ? 'var(--accent)' : 'var(--crimson)' }}>
+            {formatMoney(r.opex.variance, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'endingCash.variance',
+        header: 'Cash Var',
+        align: 'right',
+        sortable: true,
+        sortValue: (r) => r.endingCash.variance,
+        cellClassName: 'font-mono-num font-medium whitespace-nowrap',
+        render: (r) => (
+          <span style={{ color: r.endingCash.favorable ? 'var(--accent)' : 'var(--crimson)' }}>
+            {formatMoney(r.endingCash.variance, cur)}
+          </span>
+        ),
+      },
+    ],
+    [cur],
+  );
 
   const handleFileUpload = (file: File | undefined) => {
     if (!file) return;
@@ -401,33 +1118,25 @@ export function PnlCohortsWorkbench({
   return (
     <div className="space-y-4">
       {/* 1. P&L + Cash Flow + Deferred Revenue Table */}
-      <section className="editorial-card overflow-hidden">
-        <div
-          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-serif-editorial text-xl leading-tight">
-                Income Statement, Cash Flow &amp; Deferred Revenue
-              </h2>
-              {projection.actualsBlendedMonths > 0 && (
-                <span
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full font-mono-num"
-                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                >
-                  Blended M1–M{projection.actualsBlendedMonths} Actuals
-                  {projection.actualsBlendedMonths < projection.horizonMonths
-                    ? ` + M${projection.actualsBlendedMonths + 1}–M${projection.horizonMonths} Forecast`
-                    : ''}
-                </span>
-              )}
-            </div>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              ASC 606 recognized revenue vs. upfront annual cash collection bridge ({projection.scenario.toUpperCase()})
-            </p>
-          </div>
+      <DataTable
+        rows={pnlRows}
+        columns={pnlColumns}
+        getRowId={(r) => r.label}
+        title="Income Statement, Cash Flow & Deferred Revenue"
+        subtitle={`ASC 606 recognized revenue vs. upfront annual cash collection bridge (${projection.scenario.toUpperCase()})`}
+        headerRight={
           <div className="flex flex-wrap items-center gap-2">
+            {projection.actualsBlendedMonths > 0 && (
+              <span
+                className="text-[11px] font-semibold px-2 py-0.5 rounded-full font-mono-num"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                Blended M1–M{projection.actualsBlendedMonths} Actuals
+                {projection.actualsBlendedMonths < projection.horizonMonths
+                  ? ` + M${projection.actualsBlendedMonths + 1}–M${projection.horizonMonths} Forecast`
+                  : ''}
+              </span>
+            )}
             {model.actuals && model.actuals.length > 0 && (
               <label
                 className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border text-xs cursor-pointer select-none"
@@ -468,158 +1177,39 @@ export function PnlCohortsWorkbench({
               ))}
             </div>
           </div>
-        </div>
-
-        <div className="overflow-x-auto max-h-[420px]">
-          <table className="editorial-table text-[11px] xl:text-xs [&_th]:px-1.5 [&_th]:py-1.5 [&_th]:text-[10px] xl:[&_th]:px-2 [&_td]:px-1.5 [&_td]:py-1.5 xl:[&_td]:px-2 [&_td]:text-[11px] xl:[&_td]:text-xs [&_td]:whitespace-nowrap">
-            <thead className="sticky top-0 z-10">
-              <tr>
-                <th>Period</th>
-                <th className="text-right">Cust</th>
-                <th className="text-right">MRR</th>
-                <th className="text-right">ARR</th>
-                <th className="text-right">Rev</th>
-                <th className="text-right">Cash In</th>
-                <th className="text-right">Def Δ</th>
-                <th className="text-right">Def Rev</th>
-                <th className="text-right">COGS</th>
-                <th className="text-right">GM %</th>
-                <th className="text-right">OpEx</th>
-                <th className="text-right">FTE</th>
-                <th className="text-right">EBITDA</th>
-                <th className="text-right">Op CF</th>
-                <th className="text-right">End Cash</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pnlRows.map((row) => (
-                <tr key={row.label}>
-                  <td className="font-mono-num font-semibold whitespace-nowrap">{row.label}</td>
-                  <td className="text-right font-mono-num">{Math.round(row.customers)}</td>
-                  <td className="text-right font-mono-num">{formatMoney(row.mrr, cur)}</td>
-                  <td className="text-right font-mono-num font-medium">{formatMoney(row.arr, cur)}</td>
-                  <td className="text-right font-mono-num">{formatMoney(row.revenue, cur)}</td>
-                  <td className="text-right font-mono-num">{formatMoney(row.cashCollected, cur)}</td>
-                  <td
-                    className="text-right font-mono-num"
-                    style={{ color: row.deferredRevenueDelta < 0 ? 'var(--amber)' : 'var(--accent)' }}
-                  >
-                    {formatMoney(row.deferredRevenueDelta, cur)}
-                  </td>
-                  <td className="text-right font-mono-num">{formatMoney(row.endingDeferredRevenue, cur)}</td>
-                  <td className="text-right font-mono-num">{formatMoney(row.cogs, cur)}</td>
-                  <td className="text-right font-mono-num">{formatPct(row.grossMarginPct, 1)}</td>
-                  <td className="text-right font-mono-num">{formatMoney(row.totalOpex, cur)}</td>
-                  <td className="text-right font-mono-num">{row.headcount}</td>
-                  <td
-                    className="text-right font-mono-num font-medium"
-                    style={{ color: row.ebitda < 0 ? 'var(--crimson)' : 'var(--accent)' }}
-                  >
-                    {formatMoney(row.ebitda, cur)}
-                  </td>
-                  <td
-                    className="text-right font-mono-num"
-                    style={{ color: row.operatingCashFlow < 0 ? 'var(--crimson)' : 'var(--accent)' }}
-                  >
-                    {formatMoney(row.operatingCashFlow, cur)}
-                  </td>
-                  <td
-                    className="text-right font-mono-num font-semibold"
-                    style={{ color: row.endingCash <= 0 ? 'var(--crimson)' : 'var(--text-primary)' }}
-                  >
-                    {formatMoney(row.endingCash, cur)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        }
+        compact={true}
+        searchable
+        searchPlaceholder="Search periods (e.g. M12, Q2, Y1)..."
+        filterGroups={PNL_FILTER_GROUPS}
+        pageSizeOptions={PNL_PAGE_SIZE_OPTIONS}
+        defaultPageSize={12}
+        exportCsvFilename={`${model.metadata.id}-pnl-${granularity}.csv`}
+      />
 
       {/* 2. Cohort Retention Heatmap */}
-      <section className="editorial-card overflow-hidden">
-        <div
-          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          <div>
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Monthly Cohort Net MRR Retention Heatmap
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              M0 to M12 revenue retention per acquisition cohort (expansion minus churn & contraction)
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span style={{ color: 'var(--text-muted)' }}>Cohorts shown:</span>
-            <EditorialSelect<number>
-              ariaLabel="Cohorts shown"
-              value={cohortLimit}
-              options={[
-                { value: 12, label: 'First 12' },
-                { value: 24, label: 'First 24' },
-                { value: 36, label: `All (${projection.retentionMatrix.length})` },
-              ]}
-              onChange={setCohortLimit}
-              size="sm"
-              className="w-28 font-mono-num"
-            />
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="editorial-table">
-            <thead>
-              <tr>
-                <th>Cohort</th>
-                <th className="text-right">New Cust</th>
-                <th className="text-right">Init MRR</th>
-                {Array.from({ length: 13 }, (_, idx) => (
-                  <th key={idx} className="text-right font-mono-num">
-                    M{idx}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {visibleCohorts.map((c) => (
-                <tr key={c.cohortMonth}>
-                  <td className="font-mono-num font-semibold">M{c.cohortMonth}</td>
-                  <td className="text-right font-mono-num">{c.initialCustomers.toFixed(1)}</td>
-                  <td className="text-right font-mono-num">{formatMoney(c.initialMrr, cur)}</td>
-                  {Array.from({ length: 13 }, (_, idx) => {
-                    const val = c.retentionPcts[idx] ?? null;
-                    return (
-                      <td
-                        key={idx}
-                        className="text-right font-mono-num text-xs font-medium"
-                        style={retentionCellStyle(val)}
-                      >
-                        {val !== null ? `${val.toFixed(0)}%` : '—'}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <DataTable
+        rows={projection.retentionMatrix}
+        columns={cohortColumns}
+        getRowId={(r) => String(r.cohortMonth)}
+        title="Monthly Cohort Net MRR Retention Heatmap"
+        subtitle="M0 to M12 revenue retention per acquisition cohort (expansion minus churn & contraction)"
+        compact={true}
+        searchable
+        searchPlaceholder="Search cohort (e.g. M1, M12)..."
+        pageSizeOptions={COHORT_PAGE_SIZE_OPTIONS}
+        defaultPageSize={12}
+        exportCsvFilename={`${model.metadata.id}-cohorts.csv`}
+      />
 
       {/* 3. Headcount Role & Milestone Trigger CRUD */}
-      <section className="editorial-card overflow-hidden">
-        <div
-          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          <div>
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Headcount Plan & Milestone Hiring Triggers
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Payroll burden multiplier, annual raise compounding, and automatic MRR/Customer milestone scaling
-            </p>
-          </div>
+      <DataTable
+        rows={rolesDraft}
+        columns={headcountColumns}
+        getRowId={(r) => r.id}
+        title="Headcount Plan & Milestone Hiring Triggers"
+        subtitle="Payroll burden multiplier, annual raise compounding, and automatic MRR/Customer milestone scaling"
+        headerRight={
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
               Burden
@@ -656,139 +1246,13 @@ export function PnlCohortsWorkbench({
               <span>{hcSaving ? 'Saving...' : 'Save Headcount'}</span>
             </button>
           </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="editorial-table">
-            <thead>
-              <tr>
-                <th>Role Title</th>
-                <th>Dept</th>
-                <th className="text-right">Base Salary ({cur})</th>
-                <th className="text-right">Start Mo</th>
-                <th className="text-right">Base FTE</th>
-                <th>Milestone Trigger</th>
-                <th className="text-right">Step Threshold</th>
-                <th className="text-right">Max FTE</th>
-                <th className="text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rolesDraft.map((role, idx) => (
-                <tr key={role.id}>
-                  <td>
-                    <input
-                      type="text"
-                      value={role.title}
-                      onChange={(e) => handleUpdateRole(idx, { title: e.target.value })}
-                      className="editorial-input h-7 w-40 text-xs"
-                    />
-                  </td>
-                  <td>
-                    <EditorialSelect
-                      ariaLabel={`Department for ${role.title}`}
-                      value={role.department}
-                      options={DEPARTMENT_OPTIONS}
-                      onChange={(department) => handleUpdateRole(idx, { department })}
-                      size="sm"
-                      className="w-24"
-                    />
-                  </td>
-                  <td className="text-right">
-                    <input
-                      type="number"
-                      step="any"
-                      value={role.baseAnnualSalary}
-                      onChange={(e) => handleUpdateRole(idx, { baseAnnualSalary: Math.max(0, Number(e.target.value) || 0) })}
-                      className="editorial-input font-mono-num h-7 w-24 text-right text-xs"
-                    />
-                  </td>
-                  <td className="text-right">
-                    <input
-                      type="number"
-                      step="1"
-                      value={role.startMonth}
-                      onChange={(e) => handleUpdateRole(idx, { startMonth: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
-                      className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
-                    />
-                  </td>
-                  <td className="text-right">
-                    <input
-                      type="number"
-                      step="1"
-                      value={role.baseCount}
-                      onChange={(e) => handleUpdateRole(idx, { baseCount: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
-                      className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
-                    />
-                  </td>
-                  <td>
-                    <EditorialSelect
-                      ariaLabel={`Milestone trigger for ${role.title}`}
-                      value={role.triggerMetric ?? ''}
-                      options={MILESTONE_TRIGGER_OPTIONS}
-                      onChange={(val) => {
-                        if (val === 'mrr' || val === 'customers') {
-                          handleUpdateRole(idx, {
-                            triggerMetric: val,
-                            triggerStep: role.triggerStep ?? (val === 'mrr' ? 25000 : 100),
-                            maxCount: role.maxCount ?? 10,
-                          });
-                        } else {
-                          handleUpdateRole(idx, {
-                            triggerMetric: undefined,
-                            triggerStep: undefined,
-                            maxCount: undefined,
-                          });
-                        }
-                      }}
-                      size="sm"
-                      className="w-40"
-                      menuWidth={180}
-                    />
-                  </td>
-                  <td className="text-right">
-                    {role.triggerMetric ? (
-                      <input
-                        type="number"
-                        step="any"
-                        value={role.triggerStep ?? 0}
-                        onChange={(e) => handleUpdateRole(idx, { triggerStep: Math.max(1, Number(e.target.value) || 1) })}
-                        className="editorial-input font-mono-num h-7 w-24 text-right text-xs"
-                      />
-                    ) : (
-                      <span style={{ color: 'var(--text-faint)' }}>—</span>
-                    )}
-                  </td>
-                  <td className="text-right">
-                    {role.triggerMetric ? (
-                      <input
-                        type="number"
-                        step="1"
-                        value={role.maxCount ?? 10}
-                        onChange={(e) => handleUpdateRole(idx, { maxCount: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
-                        className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
-                      />
-                    ) : (
-                      <span style={{ color: 'var(--text-faint)' }}>—</span>
-                    )}
-                  </td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRole(idx)}
-                      className="editorial-btn h-7 px-2 text-xs"
-                      style={{ color: 'var(--crimson)' }}
-                      title="Delete role"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        }
+        searchable
+        searchPlaceholder="Search roles or departments..."
+        filterGroups={HEADCOUNT_FILTER_GROUPS}
+        pageSizeOptions={HEADCOUNT_PAGE_SIZE_OPTIONS}
+        defaultPageSize={10}
+      />
 
       {/* 4. Fundraising, Post-Money SAFE & Cap Table Ownership Waterfall */}
       <section className="editorial-card overflow-hidden">
@@ -843,7 +1307,7 @@ export function PnlCohortsWorkbench({
                   </td>
                 </tr>
               ) : (
-                roundsDraft.map((round, idx) => {
+              roundsDraft.map((round) => {
                   const inst = normalizeRoundInstrument(round.instrument);
                   const isSafe = inst === 'safe_post_money' || inst === 'safe_pre_money';
                   const valuationValue = isSafe
@@ -855,7 +1319,7 @@ export function PnlCohortsWorkbench({
                         <input
                           type="text"
                           value={round.name}
-                          onChange={(e) => handleUpdateRound(idx, { name: e.target.value })}
+                          onChange={(e) => handleUpdateRound(round.id, { name: e.target.value })}
                           className="editorial-input h-7 w-36 text-xs"
                         />
                       </td>
@@ -866,7 +1330,7 @@ export function PnlCohortsWorkbench({
                           min={1}
                           value={round.month}
                           onChange={(e) =>
-                            handleUpdateRound(idx, {
+                            handleUpdateRound(round.id, {
                               month: Math.max(1, Math.round(Number(e.target.value) || 1)),
                             })
                           }
@@ -880,7 +1344,7 @@ export function PnlCohortsWorkbench({
                           options={INSTRUMENT_OPTIONS}
                           onChange={(nextInst) => {
                             const nextIsSafe = nextInst !== 'priced';
-                            handleUpdateRound(idx, {
+                            handleUpdateRound(round.id, {
                               instrument: nextInst,
                               ...(nextIsSafe
                                 ? {
@@ -905,7 +1369,7 @@ export function PnlCohortsWorkbench({
                           min={0}
                           value={round.amount}
                           onChange={(e) =>
-                            handleUpdateRound(idx, {
+                            handleUpdateRound(round.id, {
                               amount: Math.max(0, Number(e.target.value) || 0),
                             })
                           }
@@ -920,7 +1384,7 @@ export function PnlCohortsWorkbench({
                           value={valuationValue}
                           onChange={(e) => {
                             const val = Math.max(0, Number(e.target.value) || 0);
-                            handleUpdateRound(idx, {
+                            handleUpdateRound(round.id, {
                               preMoneyValuation: val,
                               ...(isSafe ? { valuationCap: val } : {}),
                             });
@@ -937,7 +1401,7 @@ export function PnlCohortsWorkbench({
                             max={90}
                             value={round.discountPct ?? 0}
                             onChange={(e) =>
-                              handleUpdateRound(idx, {
+                              handleUpdateRound(round.id, {
                                 discountPct: Math.min(90, Math.max(0, Number(e.target.value) || 0)),
                               })
                             }
@@ -956,7 +1420,7 @@ export function PnlCohortsWorkbench({
                             max={50}
                             value={round.optionPoolRefreshPct ?? 0}
                             onChange={(e) =>
-                              handleUpdateRound(idx, {
+                              handleUpdateRound(round.id, {
                                 optionPoolRefreshPct: Math.min(50, Math.max(0, Number(e.target.value) || 0)),
                               })
                             }
@@ -969,7 +1433,7 @@ export function PnlCohortsWorkbench({
                       <td className="text-right">
                         <button
                           type="button"
-                          onClick={() => handleDeleteRound(idx)}
+                          onClick={() => handleDeleteRound(round.id)}
                           className="editorial-btn h-7 px-2 text-xs"
                           style={{ color: 'var(--crimson)' }}
                           title="Delete round"
@@ -984,74 +1448,39 @@ export function PnlCohortsWorkbench({
             </tbody>
           </table>
         </div>
-
-        {capTable && (
-          <div className="p-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Cap Table Ownership Waterfall
-              </h3>
-              <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num">
-                <span className="px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-                  Total Raised: <strong>{formatCompactMoney(capTable.totalRaised, cur)}</strong>
-                </span>
-                <span
-                  className="px-2 py-0.5 rounded"
-                  style={{
-                    backgroundColor: capTable.totalFounderDilutionPct > 45 ? 'var(--amber-soft)' : 'var(--accent-soft)',
-                    color: capTable.totalFounderDilutionPct > 45 ? 'var(--amber)' : 'var(--accent)',
-                  }}
-                >
-                  Founder Dilution: <strong>{formatPct(capTable.totalFounderDilutionPct, 1)}</strong>
-                </span>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="editorial-table">
-                <thead>
-                  <tr>
-                    <th>Round</th>
-                    <th className="text-right">Month</th>
-                    <th>Instrument</th>
-                    <th className="text-right">Raised</th>
-                    <th className="text-right">Post-Money Valuation</th>
-                    <th className="text-right">Founders %</th>
-                    <th className="text-right">Option Pool %</th>
-                    <th className="text-right">SAFE Holders %</th>
-                    <th className="text-right">Investors %</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {capTable.snapshots.map((snap) => (
-                    <tr key={`${snap.roundId}-${snap.month}`}>
-                      <td className="font-medium">{snap.name}</td>
-                      <td className="text-right font-mono-num">M{snap.month}</td>
-                      <td className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {instrumentLabel(snap.instrument)}
-                      </td>
-                      <td className="text-right font-mono-num">
-                        {snap.amount > 0 ? formatMoney(snap.amount, cur) : '—'}
-                      </td>
-                      <td className="text-right font-mono-num">
-                        {snap.postMoneyValuation > 0 ? formatMoney(snap.postMoneyValuation, cur) : '—'}
-                      </td>
-                      <td className="text-right font-mono-num font-semibold" style={{ color: 'var(--accent)' }}>
-                        {formatPct(snap.foundersPct, 2)}
-                      </td>
-                      <td className="text-right font-mono-num">{formatPct(snap.optionPoolPct, 2)}</td>
-                      <td className="text-right font-mono-num" style={{ color: snap.safeHoldersPct > 0 ? 'var(--amber)' : 'var(--text-faint)' }}>
-                        {formatPct(snap.safeHoldersPct, 2)}
-                      </td>
-                      <td className="text-right font-mono-num font-medium">{formatPct(snap.investorsPct, 2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
       </section>
+
+      {capTable && (
+        <DataTable
+          rows={capTable.snapshots}
+          columns={capTableColumns}
+          getRowId={(s) => `${s.roundId}-${s.month}`}
+          title="Cap Table Ownership Waterfall"
+          subtitle="Pro-forma founder, option pool, SAFE holder, and investor ownership across financing milestones"
+          headerRight={
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num">
+              <span className="px-2 py-0.5 rounded" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                Total Raised: <strong>{formatCompactMoney(capTable.totalRaised, cur)}</strong>
+              </span>
+              <span
+                className="px-2 py-0.5 rounded"
+                style={{
+                  backgroundColor: capTable.totalFounderDilutionPct > 45 ? 'var(--amber-soft)' : 'var(--accent-soft)',
+                  color: capTable.totalFounderDilutionPct > 45 ? 'var(--amber)' : 'var(--accent)',
+                }}
+              >
+                Founder Dilution: <strong>{formatPct(capTable.totalFounderDilutionPct, 1)}</strong>
+              </span>
+            </div>
+          }
+          compact={true}
+          searchable
+          searchPlaceholder="Search rounds or instruments..."
+          filterGroups={CAP_TABLE_FILTER_GROUPS}
+          pageSizeOptions={CAP_TABLE_PAGE_SIZE_OPTIONS}
+          defaultPageSize={10}
+        />
+      )}
 
       {/* 5. Actuals CSV Import & Budget-vs-Actuals Variance */}
       <section className="editorial-card p-4 space-y-3">
@@ -1142,54 +1571,19 @@ export function PnlCohortsWorkbench({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="editorial-table">
-                <thead>
-                  <tr>
-                    <th>Period</th>
-                    <th className="text-right">Plan MRR</th>
-                    <th className="text-right">Actual MRR</th>
-                    <th className="text-right">MRR Var</th>
-                    <th className="text-right">Rev Var</th>
-                    <th className="text-right">OpEx Var</th>
-                    <th className="text-right">Cash Var</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {varianceReport.rows.map((r) => (
-                    <tr key={r.month}>
-                      <td className="font-mono-num font-semibold">{r.period}</td>
-                      <td className="text-right font-mono-num">{formatMoney(r.mrr.planned, cur)}</td>
-                      <td className="text-right font-mono-num">{formatMoney(r.mrr.actual, cur)}</td>
-                      <td
-                        className="text-right font-mono-num font-medium"
-                        style={{ color: r.mrr.favorable ? 'var(--accent)' : 'var(--crimson)' }}
-                      >
-                        {formatMoney(r.mrr.variance, cur)} ({formatPct(r.mrr.variancePct, 1)})
-                      </td>
-                      <td
-                        className="text-right font-mono-num"
-                        style={{ color: r.revenue.favorable ? 'var(--accent)' : 'var(--crimson)' }}
-                      >
-                        {formatMoney(r.revenue.variance, cur)}
-                      </td>
-                      <td
-                        className="text-right font-mono-num"
-                        style={{ color: r.opex.favorable ? 'var(--accent)' : 'var(--crimson)' }}
-                      >
-                        {formatMoney(r.opex.variance, cur)}
-                      </td>
-                      <td
-                        className="text-right font-mono-num font-medium"
-                        style={{ color: r.endingCash.favorable ? 'var(--accent)' : 'var(--crimson)' }}
-                      >
-                        {formatMoney(r.endingCash.variance, cur)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={varianceReport.rows}
+              columns={varianceColumns}
+              getRowId={(r) => String(r.month)}
+              title="Monthly Variance Breakdown"
+              subtitle="Planned vs. actual MRR, revenue, OpEx, and ending cash"
+              searchable
+              searchPlaceholder="Search period (e.g. M1, M2)..."
+              filterGroups={VARIANCE_FILTER_GROUPS}
+              pageSizeOptions={VARIANCE_PAGE_SIZE_OPTIONS}
+              defaultPageSize={12}
+              exportCsvFilename={`${model.metadata.id}-actuals-variance.csv`}
+            />
           </div>
         )}
       </section>

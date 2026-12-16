@@ -3,14 +3,11 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Info,
-  ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import {
@@ -39,6 +36,11 @@ import {
   formatMultiple,
   formatPct,
 } from '../../utils/format.js';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableFilterGroup,
+} from '../ui/DataTable.js';
 
 export interface OverviewWorkbenchProps {
   model: BusinessModel;
@@ -46,7 +48,13 @@ export interface OverviewWorkbenchProps {
   lint: ModelLintReport;
 }
 
-type LintFilter = 'all' | 'failed' | 'passed';
+const LINTER_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [5, 10, 18, 'all'];
+
+const SEVERITY_SORT_RANK: Record<LintRuleResult['severity'], number> = {
+  error: 0,
+  warning: 1,
+  info: 2,
+};
 
 function badgeStyle(tone: 'emerald' | 'amber' | 'crimson' | 'neutral') {
   if (tone === 'emerald') {
@@ -62,9 +70,6 @@ function badgeStyle(tone: 'emerald' | 'amber' | 'crimson' | 'neutral') {
 }
 
 export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbenchProps) {
-  const [linterExpanded, setLinterExpanded] = useState(true);
-  const [lintFilter, setLintFilter] = useState<LintFilter>('all');
-
   const cur = model.metadata.currency;
   const m = projection.metrics;
 
@@ -92,11 +97,155 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
     [projection.monthlyRows],
   );
 
-  const filteredRules = useMemo<LintRuleResult[]>(() => {
-    if (lintFilter === 'failed') return lint.rules.filter((r) => !r.passed);
-    if (lintFilter === 'passed') return lint.rules.filter((r) => r.passed);
-    return lint.rules;
-  }, [lint.rules, lintFilter]);
+  const linterColumns = useMemo<DataTableColumn<LintRuleResult>[]>(
+    () => [
+      {
+        id: 'ruleId',
+        header: 'Rule',
+        sortable: true,
+        sortValue: (rule) => rule.ruleId,
+        searchValue: (rule) => rule.ruleId,
+        cellClassName: 'font-mono-num font-semibold whitespace-nowrap',
+        render: (rule) => rule.ruleId,
+      },
+      {
+        id: 'passed',
+        header: 'Status',
+        sortable: true,
+        sortValue: (rule) => (rule.passed ? 1 : 0),
+        searchValue: (rule) => (rule.passed ? 'pass passed' : 'fail failed'),
+        cellClassName: 'whitespace-nowrap',
+        render: (rule) =>
+          rule.passed ? (
+            <span
+              className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
+              style={badgeStyle('emerald')}
+            >
+              <CheckCircle2 className="w-3 h-3" />
+              Pass
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
+              style={badgeStyle(rule.severity === 'error' ? 'crimson' : 'amber')}
+            >
+              {rule.severity === 'error' ? (
+                <XCircle className="w-3 h-3" />
+              ) : (
+                <AlertTriangle className="w-3 h-3" />
+              )}
+              Fail
+            </span>
+          ),
+      },
+      {
+        id: 'severity',
+        header: 'Severity',
+        sortable: true,
+        sortValue: (rule) => SEVERITY_SORT_RANK[rule.severity],
+        searchValue: (rule) => rule.severity,
+        cellClassName: 'whitespace-nowrap',
+        render: (rule) => (
+          <span
+            className="inline-flex items-center gap-1 text-[11px] uppercase font-semibold"
+            style={{
+              color:
+                rule.severity === 'error'
+                  ? 'var(--crimson)'
+                  : rule.severity === 'warning'
+                    ? 'var(--amber)'
+                    : 'var(--text-muted)',
+            }}
+          >
+            {rule.severity === 'info' && <Info className="w-3 h-3" />}
+            {rule.severity}
+          </span>
+        ),
+      },
+      {
+        id: 'diagnostics',
+        header: 'Check & Diagnostics',
+        sortable: false,
+        searchValue: (rule) => `${rule.title} ${rule.message} ${rule.recommendation}`,
+        render: (rule) => (
+          <div>
+            <div className="font-medium">{rule.title}</div>
+            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              {rule.message}
+            </div>
+            {!rule.passed && (
+              <div className="text-xs mt-0.5" style={{ color: 'var(--accent)' }}>
+                Action: {rule.recommendation}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'metricValue',
+        header: 'Observed',
+        align: 'right',
+        sortable: true,
+        sortValue: (rule) => rule.metricValue,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (rule) =>
+          rule.metricValue !== undefined
+            ? rule.metricValue.toLocaleString('en-US', { maximumFractionDigits: 2 })
+            : '—',
+      },
+      {
+        id: 'threshold',
+        header: 'Threshold',
+        align: 'right',
+        sortable: true,
+        sortValue: (rule) => rule.threshold,
+        cellClassName: 'font-mono-num whitespace-nowrap',
+        render: (rule) => (
+          <span style={{ color: 'var(--text-muted)' }}>
+            {rule.threshold !== undefined
+              ? rule.threshold.toLocaleString('en-US', { maximumFractionDigits: 2 })
+              : '—'}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const linterFilterGroups = useMemo<DataTableFilterGroup<LintRuleResult>[]>(
+    () => [
+      {
+        id: 'status',
+        label: 'Status',
+        kind: 'pills',
+        defaultValue: 'all',
+        options: [
+          { value: 'all', label: `All (${lint.rules.length})` },
+          { value: 'failed', label: `Failed (${lint.failedCount})` },
+          { value: 'passed', label: `Passed (${lint.passedCount})` },
+        ],
+        predicate: (rule, selected) => {
+          if (selected === 'failed') return !rule.passed;
+          if (selected === 'passed') return rule.passed;
+          return true;
+        },
+      },
+      {
+        id: 'severity',
+        label: 'Severity',
+        kind: 'select',
+        defaultValue: 'all',
+        options: [
+          { value: 'all', label: 'All Severities' },
+          { value: 'error', label: 'Error' },
+          { value: 'warning', label: 'Warning' },
+          { value: 'info', label: 'Info' },
+        ],
+        predicate: (rule, selected) => (selected === 'all' ? true : rule.severity === selected),
+      },
+    ],
+    [lint.failedCount, lint.passedCount, lint.rules.length],
+  );
 
   const ltvTone = m.ltvToCac >= 3 ? 'emerald' : m.ltvToCac >= 2 ? 'amber' : 'crimson';
   const runwayTone =
@@ -271,7 +420,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           </div>
 
           <div className="h-[280px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <ComposedChart data={arrBridgeData} stackOffset="sign" maxBarSize={8} margin={{ top: 18, right: 16, left: 6, bottom: 4 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis
@@ -305,9 +454,9 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine yAxisId="flow" y={0} stroke="var(--border-strong)" />
-                <Bar yAxisId="flow" dataKey="newArr" name="New ARR" stackId="a" maxBarSize={8} fill="#0F5132" radius={[2, 2, 0, 0]} />
-                <Bar yAxisId="flow" dataKey="expansionArr" name="Expansion ARR" stackId="a" maxBarSize={8} fill="#34D399" radius={[2, 2, 0, 0]} />
-                <Bar yAxisId="flow" dataKey="churnContractionArr" name="Churn & Contraction" stackId="a" maxBarSize={8} fill="#B91C1C" />
+                <Bar yAxisId="flow" dataKey="newArr" name="New ARR" stackId="a" maxBarSize={8} fill="#0F5132" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                <Bar yAxisId="flow" dataKey="expansionArr" name="Expansion ARR" stackId="a" maxBarSize={8} fill="#34D399" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                <Bar yAxisId="flow" dataKey="churnContractionArr" name="Churn & Contraction" stackId="a" maxBarSize={8} fill="#B91C1C" isAnimationActive={false} />
                 <Line
                   yAxisId="arr"
                   type="monotone"
@@ -316,6 +465,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   stroke="#B45309"
                   strokeWidth={2.2}
                   dot={false}
+                  isAnimationActive={false}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -339,7 +489,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
           </div>
 
           <div className="h-[280px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart data={cashTrajectoryData} margin={{ top: 28, right: 20, left: 8, bottom: 4 }}>
                 <defs>
                   <linearGradient id="cashFill" x1="0" y1="0" x2="0" y2="1">
@@ -423,6 +573,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   stroke="#0F5132"
                   strokeWidth={2.2}
                   fill="url(#cashFill)"
+                  isAnimationActive={false}
                 />
                 <Area
                   type="monotone"
@@ -431,6 +582,7 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
                   stroke="#B45309"
                   strokeWidth={1.8}
                   fill="url(#defFill)"
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -439,150 +591,29 @@ export function OverviewWorkbench({ model, projection, lint }: OverviewWorkbench
       </section>
 
       {/* Expandable 18-Rule Model Linter Scorecard */}
-      <section className="editorial-card overflow-hidden">
-        <div
-          className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <div>
-              <h2 className="font-serif-editorial text-xl leading-none">
-                18-Rule Institutional Model Linter
-              </h2>
-              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                {lint.summary}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div
-              className="inline-flex rounded-md p-0.5 border text-xs"
-              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border)' }}
-            >
-              {(['all', 'failed', 'passed'] as const).map((f) => {
-                const active = lintFilter === f;
-                const count =
-                  f === 'all'
-                    ? lint.rules.length
-                    : f === 'failed'
-                      ? lint.failedCount
-                      : lint.passedCount;
-                return (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setLintFilter(f)}
-                    className="px-2.5 py-1 rounded text-xs font-medium capitalize cursor-pointer"
-                    style={{
-                      backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
-                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                    }}
-                  >
-                    {f} ({count})
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setLinterExpanded((prev) => !prev)}
-              className="editorial-btn h-7 px-2.5 text-xs"
-            >
-              {linterExpanded ? (
-                <>
-                  <ChevronUp className="w-3.5 h-3.5" />
-                  <span>Collapse</span>
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  <span>Expand</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {linterExpanded && (
-          <div className="overflow-x-auto">
-            <table className="editorial-table">
-              <thead>
-                <tr>
-                  <th>Rule</th>
-                  <th>Status</th>
-                  <th>Severity</th>
-                  <th>Check & Diagnostics</th>
-                  <th className="text-right">Observed</th>
-                  <th className="text-right">Threshold</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRules.map((rule) => (
-                  <tr key={rule.ruleId}>
-                    <td className="font-mono-num font-semibold whitespace-nowrap">{rule.ruleId}</td>
-                    <td className="whitespace-nowrap">
-                      {rule.passed ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full" style={badgeStyle('emerald')}>
-                          <CheckCircle2 className="w-3 h-3" />
-                          Pass
-                        </span>
-                      ) : (
-                        <span
-                          className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
-                          style={badgeStyle(rule.severity === 'error' ? 'crimson' : 'amber')}
-                        >
-                          {rule.severity === 'error' ? (
-                            <XCircle className="w-3 h-3" />
-                          ) : (
-                            <AlertTriangle className="w-3 h-3" />
-                          )}
-                          Fail
-                        </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      <span
-                        className="inline-flex items-center gap-1 text-[11px] uppercase font-semibold"
-                        style={{
-                          color:
-                            rule.severity === 'error'
-                              ? 'var(--crimson)'
-                              : rule.severity === 'warning'
-                                ? 'var(--amber)'
-                                : 'var(--text-muted)',
-                        }}
-                      >
-                        {rule.severity === 'info' && <Info className="w-3 h-3" />}
-                        {rule.severity}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="font-medium">{rule.title}</div>
-                      <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                        {rule.message}
-                      </div>
-                      {!rule.passed && (
-                        <div className="text-xs mt-0.5" style={{ color: 'var(--accent)' }}>
-                          Action: {rule.recommendation}
-                        </div>
-                      )}
-                    </td>
-                    <td className="text-right font-mono-num whitespace-nowrap">
-                      {rule.metricValue !== undefined ? rule.metricValue.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}
-                    </td>
-                    <td className="text-right font-mono-num whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-                      {rule.threshold !== undefined ? rule.threshold.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <DataTable
+        rows={lint.rules}
+        columns={linterColumns}
+        getRowId={(r) => r.ruleId}
+        title="18-Rule Institutional Model Linter"
+        subtitle={lint.summary}
+        headerRight={
+          <span
+            className="text-[11px] font-semibold px-2 py-0.5 rounded font-mono-num whitespace-nowrap"
+            style={badgeStyle(lintTone)}
+          >
+            Grade {lint.grade} · {lint.score}/100
+          </span>
+        }
+        searchable
+        searchPlaceholder="Search rules, diagnostics, or recommendations..."
+        filterGroups={linterFilterGroups}
+        pageSizeOptions={LINTER_PAGE_SIZE_OPTIONS}
+        defaultPageSize={10}
+        collapsible
+        defaultExpanded={true}
+        exportCsvFilename={`${model.metadata.id}-linter.csv`}
+      />
     </div>
   );
 }

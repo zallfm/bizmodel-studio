@@ -3,7 +3,7 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Save, Trash2, Upload } from 'lucide-react';
 import {
   CartesianGrid,
@@ -24,6 +24,8 @@ import type {
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
 import { formatMoney, formatPct } from '../../utils/format.js';
+import { getCached, setCached } from '../../utils/view-cache.js';
+import { DataTable, type DataTableColumn } from '../ui/DataTable.js';
 
 export interface PricingWorkbenchProps {
   model: BusinessModel;
@@ -31,6 +33,13 @@ export interface PricingWorkbenchProps {
   onSaveModel: (nextModel: BusinessModel) => Promise<void>;
   onModelRefreshed: (nextModel: BusinessModel) => void;
 }
+
+interface SurveyDraftRow extends VanWestendorpPoint {
+  _rowKey: string;
+}
+
+const TIER_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [5, 10, 'all'];
+const SURVEY_PAGE_SIZE_OPTIONS: readonly (number | 'all')[] = [5, 10, 25, 50, 'all'];
 
 const SAMPLE_VW_CSV = [
   'respondentId,tooCheap,cheap,expensive,tooExpensive',
@@ -51,28 +60,54 @@ export function PricingWorkbench({
   onModelRefreshed,
 }: PricingWorkbenchProps) {
   const cur = model.metadata.currency;
+  const rowKeyCounterRef = useRef(0);
+  const nextRowKey = useCallback(() => {
+    rowKeyCounterRef.current += 1;
+    return `vw-row-${rowKeyCounterRef.current}`;
+  }, []);
+
+  const toSurveyDraftRows = useCallback(
+    (points: readonly VanWestendorpPoint[]): SurveyDraftRow[] =>
+      points.map((p) => ({
+        ...p,
+        _rowKey: nextRowKey(),
+      })),
+    [nextRowKey],
+  );
+
+  const pricingCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${activePriceMultiplier.toFixed(3)}:pricing`;
+
   const [tiersDraft, setTiersDraft] = useState<PricingTier[]>(model.pricing.tiers);
-  const [surveyDraft, setSurveyDraft] = useState<VanWestendorpPoint[]>(model.pricing.vanWestendorpSurvey);
-  const [analysis, setAnalysis] = useState<PricingAnalysisResult | null>(null);
+  const [surveyDraft, setSurveyDraft] = useState<SurveyDraftRow[]>(() =>
+    toSurveyDraftRows(model.pricing.vanWestendorpSurvey),
+  );
+  const [analysis, setAnalysis] = useState<PricingAnalysisResult | null>(
+    () => getCached<PricingAnalysisResult>(pricingCacheKey) ?? null,
+  );
   const [saving, setSaving] = useState(false);
   const [surveyCsv, setSurveyCsv] = useState('');
   const [surveyError, setSurveyError] = useState<string | null>(null);
   const [importingSurvey, setImportingSurvey] = useState(false);
 
-  const [syncedKey, setSyncedKey] = useState(`${model.metadata.id}:${model.metadata.updatedAt}`);
-  const modelKey = `${model.metadata.id}:${model.metadata.updatedAt}`;
-  if (syncedKey !== modelKey) {
-    setSyncedKey(modelKey);
+  useEffect(() => {
     setTiersDraft(model.pricing.tiers);
-    setSurveyDraft(model.pricing.vanWestendorpSurvey);
-  }
+    setSurveyDraft(toSurveyDraftRows(model.pricing.vanWestendorpSurvey));
+  }, [model.metadata.id, model.metadata.updatedAt, toSurveyDraftRows]);
 
   useEffect(() => {
+    const cached = getCached<PricingAnalysisResult>(pricingCacheKey);
+    if (cached) {
+      setAnalysis(cached);
+      return;
+    }
     let cancelled = false;
     api
       .analyzePricing(model.metadata.id, activePriceMultiplier)
       .then((res) => {
-        if (!cancelled) setAnalysis(res);
+        if (!cancelled) {
+          setCached(pricingCacheKey, res);
+          setAnalysis(res);
+        }
       })
       .catch(() => {
         if (!cancelled) setAnalysis(null);
@@ -80,30 +115,21 @@ export function PricingWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [model.metadata.id, model.metadata.updatedAt, activePriceMultiplier]);
+  }, [model.metadata.id, activePriceMultiplier, pricingCacheKey]);
 
   const draftStats = useMemo(() => {
     const mixTotal = tiersDraft.reduce((acc, t) => acc + (Number.isFinite(t.customerMixPct) ? t.customerMixPct : 0), 0);
     const divisor = mixTotal > 0 ? mixTotal : 100;
     let blendedArpa = 0;
-    const rows = tiersDraft.map((t) => {
+    for (const t of tiersDraft) {
       const effectivePrice = t.monthlyPrice * activePriceMultiplier;
       const weight = t.customerMixPct / divisor;
       blendedArpa += effectivePrice * weight;
-      const cogs = t.cogsPerUserMonthly ?? 0;
-      const gmPct = effectivePrice > 0 ? ((effectivePrice - cogs) / effectivePrice) * 100 : 0;
-      return {
-        id: t.id,
-        effectivePrice,
-        gmPct,
-        weightedContribution: effectivePrice * weight,
-      };
-    });
+    }
     return {
       mixTotal,
       isMixValid: Math.abs(mixTotal - 100) <= 0.05,
       blendedArpa,
-      rows,
     };
   }, [tiersDraft, activePriceMultiplier]);
 
@@ -124,20 +150,20 @@ export function PricingWorkbench({
     ]);
   };
 
-  const handleUpdateTier = (index: number, patch: Partial<PricingTier>) => {
-    setTiersDraft((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
-  };
+  const handleUpdateTier = useCallback((tierId: string, patch: Partial<PricingTier>) => {
+    setTiersDraft((prev) => prev.map((t) => (t.id === tierId ? { ...t, ...patch } : t)));
+  }, []);
 
-  const handleDeleteTier = (index: number) => {
-    setTiersDraft((prev) => prev.filter((_, i) => i !== index));
-  };
+  const handleDeleteTier = useCallback((tierId: string) => {
+    setTiersDraft((prev) => prev.filter((t) => t.id !== tierId));
+  }, []);
 
   const handleAddRespondent = () => {
-    const nextIdx = surveyDraft.length + 1;
     setSurveyDraft((prev) => [
       ...prev,
       {
-        respondentId: `R${nextIdx}`,
+        _rowKey: nextRowKey(),
+        respondentId: `R${prev.length + 1}`,
         tooCheap: 20,
         cheap: 40,
         expensive: 90,
@@ -146,13 +172,15 @@ export function PricingWorkbench({
     ]);
   };
 
-  const handleUpdateRespondent = (index: number, patch: Partial<VanWestendorpPoint>) => {
-    setSurveyDraft((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  };
+  const handleUpdateRespondent = useCallback((rowKey: string, patch: Partial<VanWestendorpPoint>) => {
+    setSurveyDraft((prev) =>
+      prev.map((r) => (r._rowKey === rowKey ? { ...r, ...patch } : r)),
+    );
+  }, []);
 
-  const handleDeleteRespondent = (index: number) => {
-    setSurveyDraft((prev) => prev.filter((_, i) => i !== index));
-  };
+  const handleDeleteRespondent = useCallback((rowKey: string) => {
+    setSurveyDraft((prev) => prev.filter((r) => r._rowKey !== rowKey));
+  }, []);
 
   const handleSavePricing = async () => {
     setSaving(true);
@@ -164,7 +192,7 @@ export function PricingWorkbench({
           ...model.pricing,
           priceMultiplier: activePriceMultiplier,
           tiers: tiersDraft,
-          vanWestendorpSurvey: surveyDraft,
+          vanWestendorpSurvey: surveyDraft.map(({ _rowKey: _ignored, ...point }) => point),
         },
       });
     } catch (err) {
@@ -185,7 +213,11 @@ export function PricingWorkbench({
       const res = await api.importPricingSurveyCsv(model.metadata.id, surveyCsv, true);
       setAnalysis(res);
       const refreshed = await api.getModel(model.metadata.id);
-      setSurveyDraft(refreshed.pricing.vanWestendorpSurvey);
+      setCached(
+        `${refreshed.metadata.id}:${refreshed.metadata.updatedAt}:${activePriceMultiplier.toFixed(3)}:pricing`,
+        res,
+      );
+      setSurveyDraft(toSurveyDraftRows(refreshed.pricing.vanWestendorpSurvey));
       onModelRefreshed(refreshed);
     } catch (err) {
       setSurveyError(err instanceof Error ? err.message : 'Failed to parse Van Westendorp CSV');
@@ -193,6 +225,301 @@ export function PricingWorkbench({
       setImportingSurvey(false);
     }
   };
+
+  const tierColumns = useMemo<DataTableColumn<PricingTier>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'Tier Name',
+        sortable: true,
+        sortValue: (tier) => tier.name,
+        searchValue: (tier) => tier.name,
+        render: (tier) => (
+          <input
+            type="text"
+            value={tier.name}
+            onChange={(e) => handleUpdateTier(tier.id, { name: e.target.value })}
+            className="editorial-input h-7 w-32 text-xs font-medium"
+          />
+        ),
+      },
+      {
+        id: 'monthlyPrice',
+        header: `Monthly (${cur})`,
+        align: 'right',
+        sortable: true,
+        sortValue: (tier) => tier.monthlyPrice,
+        render: (tier) => (
+          <input
+            type="number"
+            step="any"
+            value={tier.monthlyPrice}
+            onChange={(e) =>
+              handleUpdateTier(tier.id, {
+                monthlyPrice: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-20 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'effectivePrice',
+        header: 'Eff. Price',
+        align: 'right',
+        sortable: true,
+        sortValue: (tier) => tier.monthlyPrice * activePriceMultiplier,
+        cellClassName: 'font-mono-num font-semibold whitespace-nowrap',
+        render: (tier) => formatMoney(tier.monthlyPrice * activePriceMultiplier, cur, 2),
+      },
+      {
+        id: 'annualMonthlyEquivalent',
+        header: 'Annual Eq.',
+        align: 'right',
+        sortable: false,
+        render: (tier) => (
+          <input
+            type="number"
+            step="any"
+            value={tier.annualMonthlyEquivalent ?? Math.round(tier.monthlyPrice * 0.85)}
+            onChange={(e) =>
+              handleUpdateTier(tier.id, {
+                annualMonthlyEquivalent: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-20 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'customerMixPct',
+        header: 'Mix %',
+        align: 'right',
+        sortable: true,
+        sortValue: (tier) => tier.customerMixPct,
+        render: (tier) => (
+          <input
+            type="number"
+            step="any"
+            value={tier.customerMixPct}
+            onChange={(e) =>
+              handleUpdateTier(tier.id, {
+                customerMixPct: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'cogsPerUserMonthly',
+        header: 'COGS / User',
+        align: 'right',
+        sortable: true,
+        sortValue: (tier) => tier.cogsPerUserMonthly ?? 0,
+        render: (tier) => (
+          <input
+            type="number"
+            step="any"
+            value={tier.cogsPerUserMonthly ?? 0}
+            onChange={(e) =>
+              handleUpdateTier(tier.id, {
+                cogsPerUserMonthly: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+            className="editorial-input font-mono-num h-7 w-20 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'tierGmPct',
+        header: 'Tier GM %',
+        align: 'right',
+        sortable: true,
+        sortValue: (tier) => {
+          const effective = tier.monthlyPrice * activePriceMultiplier;
+          const cogs = tier.cogsPerUserMonthly ?? 0;
+          return effective > 0 ? ((effective - cogs) / effective) * 100 : 0;
+        },
+        cellClassName: 'font-mono-num font-medium whitespace-nowrap',
+        render: (tier) => {
+          const effective = tier.monthlyPrice * activePriceMultiplier;
+          const cogs = tier.cogsPerUserMonthly ?? 0;
+          const gmPct = effective > 0 ? ((effective - cogs) / effective) * 100 : 0;
+          return (
+            <span style={{ color: gmPct >= 75 ? 'var(--accent)' : 'var(--amber)' }}>
+              {formatPct(gmPct, 1)}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'expansionEligible',
+        header: 'Upsell',
+        align: 'center',
+        sortable: false,
+        render: (tier) => (
+          <input
+            type="checkbox"
+            checked={tier.expansionEligible ?? true}
+            onChange={(e) => handleUpdateTier(tier.id, { expansionEligible: e.target.checked })}
+          />
+        ),
+      },
+      {
+        id: 'features',
+        header: 'Features / Usage Notes',
+        sortable: false,
+        searchValue: (tier) => (tier.features ?? []).join(', '),
+        render: (tier) => (
+          <input
+            type="text"
+            value={(tier.features ?? []).join(', ')}
+            onChange={(e) =>
+              handleUpdateTier(tier.id, {
+                features: e.target.value
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              })
+            }
+            placeholder="Seats, token overage..."
+            className="editorial-input h-7 w-full min-w-[220px] text-xs"
+          />
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Action',
+        align: 'right',
+        sortable: false,
+        render: (tier) => (
+          <button
+            type="button"
+            onClick={() => handleDeleteTier(tier.id)}
+            className="editorial-btn h-7 px-2 text-xs"
+            style={{ color: 'var(--crimson)' }}
+            title="Remove tier"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        ),
+      },
+    ],
+    [activePriceMultiplier, cur, handleDeleteTier, handleUpdateTier],
+  );
+
+  const surveyColumns = useMemo<DataTableColumn<SurveyDraftRow>[]>(
+    () => [
+      {
+        id: 'respondentId',
+        header: 'ID',
+        sortable: true,
+        sortValue: (row) => row.respondentId ?? '',
+        searchValue: (row) => row.respondentId ?? '',
+        render: (row, idx) => (
+          <input
+            type="text"
+            value={row.respondentId ?? `R${idx + 1}`}
+            onChange={(e) =>
+              handleUpdateRespondent(row._rowKey, { respondentId: e.target.value })
+            }
+            className="editorial-input font-mono-num h-6 w-14 text-xs"
+          />
+        ),
+      },
+      {
+        id: 'tooCheap',
+        header: 'Too Cheap',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.tooCheap,
+        render: (row) => (
+          <input
+            type="number"
+            step="any"
+            value={row.tooCheap}
+            onChange={(e) =>
+              handleUpdateRespondent(row._rowKey, { tooCheap: Number(e.target.value) || 0 })
+            }
+            className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'cheap',
+        header: 'Cheap',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.cheap,
+        render: (row) => (
+          <input
+            type="number"
+            step="any"
+            value={row.cheap}
+            onChange={(e) =>
+              handleUpdateRespondent(row._rowKey, { cheap: Number(e.target.value) || 0 })
+            }
+            className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'expensive',
+        header: 'Expensive',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.expensive,
+        render: (row) => (
+          <input
+            type="number"
+            step="any"
+            value={row.expensive}
+            onChange={(e) =>
+              handleUpdateRespondent(row._rowKey, { expensive: Number(e.target.value) || 0 })
+            }
+            className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'tooExpensive',
+        header: 'Too Exp.',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.tooExpensive,
+        render: (row) => (
+          <input
+            type="number"
+            step="any"
+            value={row.tooExpensive}
+            onChange={(e) =>
+              handleUpdateRespondent(row._rowKey, { tooExpensive: Number(e.target.value) || 0 })
+            }
+            className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
+          />
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Del',
+        align: 'right',
+        sortable: false,
+        render: (row) => (
+          <button
+            type="button"
+            onClick={() => handleDeleteRespondent(row._rowKey)}
+            className="editorial-btn h-6 px-1.5 text-xs"
+            style={{ color: 'var(--crimson)' }}
+            title="Delete respondent"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        ),
+      },
+    ],
+    [handleDeleteRespondent, handleUpdateRespondent],
+  );
 
   const handleFileUpload = (file: File | undefined) => {
     if (!file) return;
@@ -212,21 +539,13 @@ export function PricingWorkbench({
   return (
     <div className="space-y-4">
       {/* 1. Hybrid Tier & Usage Pricing CRUD */}
-      <section className="editorial-card overflow-hidden">
-        <div
-          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2"
-          style={{ borderColor: 'var(--border)' }}
-        >
-          <div>
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Pricing Packaging, Tier Mix & Unit Margin
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Active multiplier <span className="font-mono-num font-semibold">{activePriceMultiplier.toFixed(2)}x</span> | Blended ARPA:{' '}
-              <span className="font-mono-num font-semibold">{formatMoney(draftStats.blendedArpa, cur, 2)}/mo</span>
-            </p>
-          </div>
-
+      <DataTable
+        rows={tiersDraft}
+        columns={tierColumns}
+        getRowId={(t) => t.id}
+        title="Pricing Packaging, Tier Mix & Unit Margin"
+        subtitle={`Active multiplier ${activePriceMultiplier.toFixed(2)}x | Blended ARPA: ${formatMoney(draftStats.blendedArpa, cur, 2)}/mo`}
+        headerRight={
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="text-xs font-mono-num font-semibold px-2.5 py-1 rounded-full"
@@ -252,129 +571,13 @@ export function PricingWorkbench({
               <span>{saving ? 'Saving...' : 'Save Pricing'}</span>
             </button>
           </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="editorial-table [&_th]:px-2 [&_td]:px-2">
-            <thead>
-              <tr>
-                <th>Tier Name</th>
-                <th className="text-right">Monthly ({cur})</th>
-                <th className="text-right">Eff. Price</th>
-                <th className="text-right">Annual Eq.</th>
-                <th className="text-right">Mix %</th>
-                <th className="text-right">COGS / User</th>
-                <th className="text-right">Tier GM %</th>
-                <th className="text-center">Upsell</th>
-                <th>Features / Usage Notes</th>
-                <th className="text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tiersDraft.map((tier, idx) => {
-                const stat = draftStats.rows[idx];
-                return (
-                  <tr key={tier.id}>
-                    <td>
-                      <input
-                        type="text"
-                        value={tier.name}
-                        onChange={(e) => handleUpdateTier(idx, { name: e.target.value })}
-                        className="editorial-input h-7 w-32 text-xs font-medium"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={tier.monthlyPrice}
-                        onChange={(e) => handleUpdateTier(idx, { monthlyPrice: Math.max(0, Number(e.target.value) || 0) })}
-                        className="editorial-input font-mono-num h-7 w-20 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right font-mono-num font-semibold whitespace-nowrap">
-                      {formatMoney(stat?.effectivePrice ?? tier.monthlyPrice, cur, 2)}
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={tier.annualMonthlyEquivalent ?? Math.round(tier.monthlyPrice * 0.85)}
-                        onChange={(e) =>
-                          handleUpdateTier(idx, {
-                            annualMonthlyEquivalent: Math.max(0, Number(e.target.value) || 0),
-                          })
-                        }
-                        className="editorial-input font-mono-num h-7 w-20 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={tier.customerMixPct}
-                        onChange={(e) => handleUpdateTier(idx, { customerMixPct: Math.max(0, Number(e.target.value) || 0) })}
-                        className="editorial-input font-mono-num h-7 w-16 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={tier.cogsPerUserMonthly ?? 0}
-                        onChange={(e) =>
-                          handleUpdateTier(idx, { cogsPerUserMonthly: Math.max(0, Number(e.target.value) || 0) })
-                        }
-                        className="editorial-input font-mono-num h-7 w-20 text-right text-xs"
-                      />
-                    </td>
-                    <td
-                      className="text-right font-mono-num font-medium"
-                      style={{ color: (stat?.gmPct ?? 0) >= 75 ? 'var(--accent)' : 'var(--amber)' }}
-                    >
-                      {formatPct(stat?.gmPct ?? 0, 1)}
-                    </td>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        checked={tier.expansionEligible ?? true}
-                        onChange={(e) => handleUpdateTier(idx, { expansionEligible: e.target.checked })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="text"
-                        value={(tier.features ?? []).join(', ')}
-                        onChange={(e) =>
-                          handleUpdateTier(idx, {
-                            features: e.target.value
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          })
-                        }
-                        placeholder="Seats, token overage..."
-                        className="editorial-input h-7 w-full min-w-[260px] text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTier(idx)}
-                        className="editorial-btn h-7 px-2 text-xs"
-                        style={{ color: 'var(--crimson)' }}
-                        title="Remove tier"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        }
+        compact={true}
+        searchable
+        searchPlaceholder="Search tiers or features..."
+        pageSizeOptions={TIER_PAGE_SIZE_OPTIONS}
+        defaultPageSize={10}
+      />
 
       {/* 2. Van Westendorp 4-Curve PSM Chart */}
       <section className="editorial-card p-4 space-y-3">
@@ -424,7 +627,7 @@ export function PricingWorkbench({
 
         {vw && vw.curvePoints.length > 0 ? (
           <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <LineChart data={vw.curvePoints} margin={{ top: 28, right: 24, left: 10, bottom: 8 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
                 <XAxis
@@ -463,10 +666,10 @@ export function PricingWorkbench({
                   strokeDasharray="5 2"
                   label={{ value: 'ARPA', fill: 'var(--text-primary)', fontSize: 10, position: 'insideTopRight', dy: 14 }}
                 />
-                <Line type="monotone" dataKey="tooCheapPct" name="Too Cheap" stroke="#B45309" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="notCheapPct" name="Not Cheap" stroke="#0F5132" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="expensivePct" name="Expensive" stroke="#0284C7" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="tooExpensivePct" name="Too Expensive" stroke="#B91C1C" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="tooCheapPct" name="Too Cheap" stroke="#B45309" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="notCheapPct" name="Not Cheap" stroke="#0F5132" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="expensivePct" name="Expensive" stroke="#0284C7" strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="tooExpensivePct" name="Too Expensive" stroke="#B91C1C" strokeWidth={2} dot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -478,7 +681,7 @@ export function PricingWorkbench({
       </section>
 
       {/* 3. Survey CSV Import + Respondent Editor */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="editorial-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -538,17 +741,13 @@ export function PricingWorkbench({
           </button>
         </div>
 
-        <div className="editorial-card overflow-hidden flex flex-col">
-          <div
-            className="px-4 py-3 border-b flex items-center justify-between gap-2"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <div>
-              <h3 className="font-serif-editorial text-lg">Respondent Rows ({surveyDraft.length})</h3>
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Enforce <span className="font-mono-num">tooCheap &le; cheap &le; expensive &le; tooExpensive</span>
-              </p>
-            </div>
+        <DataTable
+          rows={surveyDraft}
+          columns={surveyColumns}
+          getRowId={(r) => r._rowKey}
+          title={`Respondent Rows (${surveyDraft.length})`}
+          subtitle="Enforce tooCheap ≤ cheap ≤ expensive ≤ tooExpensive"
+          headerRight={
             <div className="flex items-center gap-1.5">
               <button type="button" onClick={handleAddRespondent} className="editorial-btn h-7 text-xs">
                 <Plus className="w-3.5 h-3.5" />
@@ -564,83 +763,14 @@ export function PricingWorkbench({
                 <span>Save</span>
               </button>
             </div>
-          </div>
-
-          <div className="overflow-y-auto max-h-[260px]">
-            <table className="editorial-table">
-              <thead className="sticky top-0">
-                <tr>
-                  <th>ID</th>
-                  <th className="text-right">Too Cheap</th>
-                  <th className="text-right">Cheap</th>
-                  <th className="text-right">Expensive</th>
-                  <th className="text-right">Too Exp.</th>
-                  <th className="text-right">Del</th>
-                </tr>
-              </thead>
-              <tbody>
-                {surveyDraft.map((row, idx) => (
-                  <tr key={`${row.respondentId ?? 'r'}-${idx}`}>
-                    <td>
-                      <input
-                        type="text"
-                        value={row.respondentId ?? `R${idx + 1}`}
-                        onChange={(e) => handleUpdateRespondent(idx, { respondentId: e.target.value })}
-                        className="editorial-input font-mono-num h-6 w-14 text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={row.tooCheap}
-                        onChange={(e) => handleUpdateRespondent(idx, { tooCheap: Number(e.target.value) || 0 })}
-                        className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={row.cheap}
-                        onChange={(e) => handleUpdateRespondent(idx, { cheap: Number(e.target.value) || 0 })}
-                        className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={row.expensive}
-                        onChange={(e) => handleUpdateRespondent(idx, { expensive: Number(e.target.value) || 0 })}
-                        className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <input
-                        type="number"
-                        step="any"
-                        value={row.tooExpensive}
-                        onChange={(e) => handleUpdateRespondent(idx, { tooExpensive: Number(e.target.value) || 0 })}
-                        className="editorial-input font-mono-num h-6 w-16 text-right text-xs"
-                      />
-                    </td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRespondent(idx)}
-                        className="editorial-btn h-6 px-1.5 text-xs"
-                        style={{ color: 'var(--crimson)' }}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          }
+          compact={true}
+          searchable
+          searchPlaceholder="Search respondent ID..."
+          pageSizeOptions={SURVEY_PAGE_SIZE_OPTIONS}
+          defaultPageSize={10}
+          exportCsvFilename={`${model.metadata.id}-van-westendorp.csv`}
+        />
       </section>
     </div>
   );
