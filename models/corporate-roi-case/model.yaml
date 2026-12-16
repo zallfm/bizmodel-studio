@@ -24,8 +24,8 @@ financials:
   monthlyExpansionRatePct: 1.5
   monthlyContractionRatePct: 0.2
   cac: 3500
-  cogsPctOfRevenue: 15
-  variableCostPerCustomer: 25
+  cogsPctOfRevenue: 10
+  variableCostPerCustomer: 20
   fixedMonthlyOpex: 9000
   rdOpexMonthly: 3500
   smOpexMonthly: 2000
@@ -41,7 +41,7 @@ pricing:
       monthlyPrice: 2400
       annualMonthlyEquivalent: 2400
       customerMixPct: 60
-      cogsPerUserMonthly: 220
+      cogsPerUserMonthly: 140
       expansionEligible: true
       features:
         - Automated reconciliation
@@ -52,7 +52,7 @@ pricing:
       monthlyPrice: 5200
       annualMonthlyEquivalent: 5200
       customerMixPct: 40
-      cogsPerUserMonthly: 480
+      cogsPerUserMonthly: 300
       expansionEligible: true
       features:
         - Multi-entity close

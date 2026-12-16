@@ -22,8 +22,8 @@ financials:
   monthlyExpansionRatePct: 2.2
   monthlyContractionRatePct: 0.3
   cac: 480
-  cogsPctOfRevenue: 14
-  variableCostPerCustomer: 3
+  cogsPctOfRevenue: 9
+  variableCostPerCustomer: 2
   fixedMonthlyOpex: 8000
   rdOpexMonthly: 3000
   smOpexMonthly: 4000
@@ -39,7 +39,7 @@ pricing:
       monthlyPrice: 69
       annualMonthlyEquivalent: 59
       customerMixPct: 50
-      cogsPerUserMonthly: 5
+      cogsPerUserMonthly: 3
       expansionEligible: true
       features:
         - Core workspace
@@ -50,7 +50,7 @@ pricing:
       monthlyPrice: 169
       annualMonthlyEquivalent: 149
       customerMixPct: 38
-      cogsPerUserMonthly: 12
+      cogsPerUserMonthly: 7
       expansionEligible: true
       features:
         - Unlimited models
@@ -61,7 +61,7 @@ pricing:
       monthlyPrice: 449
       annualMonthlyEquivalent: 395
       customerMixPct: 12
-      cogsPerUserMonthly: 28
+      cogsPerUserMonthly: 18
       expansionEligible: false
       features:
         - SAML SSO

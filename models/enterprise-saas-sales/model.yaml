@@ -23,8 +23,8 @@ financials:
   monthlyExpansionRatePct: 2.5
   monthlyContractionRatePct: 0.2
   cac: 14500
-  cogsPctOfRevenue: 16
-  variableCostPerCustomer: 45
+  cogsPctOfRevenue: 8
+  variableCostPerCustomer: 35
   fixedMonthlyOpex: 24000
   rdOpexMonthly: 9000
   smOpexMonthly: 18000
@@ -40,7 +40,7 @@ pricing:
       monthlyPrice: 1200
       annualMonthlyEquivalent: 1100
       customerMixPct: 45
-      cogsPerUserMonthly: 120
+      cogsPerUserMonthly: 70
       expansionEligible: true
       features:
         - SOC2 posture
@@ -51,7 +51,7 @@ pricing:
       monthlyPrice: 2800
       annualMonthlyEquivalent: 2575
       customerMixPct: 40
-      cogsPerUserMonthly: 260
+      cogsPerUserMonthly: 160
       expansionEligible: true
       features:
         - SIEM connectors
@@ -62,7 +62,7 @@ pricing:
       monthlyPrice: 6500
       annualMonthlyEquivalent: 5980
       customerMixPct: 15
-      cogsPerUserMonthly: 550
+      cogsPerUserMonthly: 340
       expansionEligible: false
       features:
         - Dedicated VPC
@@ -149,17 +149,21 @@ headcount:
       maxCount: 3
 fundraising:
   - id: seed-bridge
-    name: Seed Extension
+    name: Seed Post-Money SAFE
     month: 2
     amount: 2000000
     preMoneyValuation: 14000000
-    instrument: safe
+    instrument: safe_post_money
+    valuationCap: 16000000
+    discountPct: 20
   - id: series-a
     name: Series A
     month: 14
     amount: 8500000
-    preMoneyValuation: 34000000
-    instrument: equity
+    preMoneyValuation: 36000000
+    instrument: priced
+    optionPoolRefreshPct: 12
+    optionPoolBasis: pre_money
 scenarios:
   bear:
     newCustomersMultiplier: 0.7

@@ -23,8 +23,8 @@ financials:
   monthlyExpansionRatePct: 3.4
   monthlyContractionRatePct: 0.6
   cac: 520
-  cogsPctOfRevenue: 28
-  variableCostPerCustomer: 16
+  cogsPctOfRevenue: 14
+  variableCostPerCustomer: 8
   fixedMonthlyOpex: 12000
   rdOpexMonthly: 6000
   smOpexMonthly: 5500
@@ -40,7 +40,7 @@ pricing:
       monthlyPrice: 79
       annualMonthlyEquivalent: 71
       customerMixPct: 48
-      cogsPerUserMonthly: 21
+      cogsPerUserMonthly: 11
       expansionEligible: true
       features:
         - Base seat
@@ -51,7 +51,7 @@ pricing:
       monthlyPrice: 249
       annualMonthlyEquivalent: 224
       customerMixPct: 37
-      cogsPerUserMonthly: 68
+      cogsPerUserMonthly: 35
       expansionEligible: true
       features:
         - 10M tokens included
@@ -62,7 +62,7 @@ pricing:
       monthlyPrice: 899
       annualMonthlyEquivalent: 809
       customerMixPct: 15
-      cogsPerUserMonthly: 240
+      cogsPerUserMonthly: 120
       expansionEligible: true
       features:
         - Isolated GPU pool
@@ -186,9 +186,9 @@ uncertainties:
     max: 5.5
   cogsPctOfRevenue:
     type: triangular
-    min: 22
-    mode: 28
-    max: 38
+    min: 10
+    mode: 14
+    max: 20
 businessCase:
   name: Quantized Speculative Decoding Pipeline
   horizonYears: 3
