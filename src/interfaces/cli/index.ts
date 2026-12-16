@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * bizmodel-studio CLI (14+ Commands):
+ * bizmodel-studio CLI (15 Commands):
  * init, list, eval, scenarios, lint, simulate, tornado, matrix, goalseek,
- * pricing, case, lean, export, actuals, skills, ai, mcp, ui.
+ * pricing, case, captable, lean, export, actuals, skills, ai, mcp, ui.
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
@@ -25,6 +25,7 @@ import {
   calculateActualsVariance,
   compareScenarios,
   evaluateBusinessCase,
+  evaluateCapTable,
   evaluateLeanAccounting,
   evaluateModel,
   exportBoardMemoMarkdown,
@@ -209,27 +210,39 @@ export function createCliProgram(): Command {
     .command('eval <model>')
     .description('Evaluate 36-month P&L, cohorts, and SaaS Board Metrics')
     .option('-s, --scenario <scenario>', 'Scenario: bear | base | bull', 'base')
+    .option('--blend-actuals', 'Blend recorded monthly actuals into forecast (Rolling Reforecast)')
     .option('--json', 'Output JSON')
-    .action(async (target: string, opts: { scenario: ScenarioName; json?: boolean }, cmd: Command) => {
-      const ctx = getCtxFromCommand(cmd);
-      const { model } = await resolveModelTarget(ctx, target);
-      const projection = evaluateModel(model, { scenario: opts.scenario });
-      if (opts.json) {
-        printJson(projection);
-        return;
-      }
-      const m = projection.metrics;
-      process.stdout.write(
-        [
+    .action(
+      async (
+        target: string,
+        opts: { scenario: ScenarioName; blendActuals?: boolean; json?: boolean },
+        cmd: Command,
+      ) => {
+        const ctx = getCtxFromCommand(cmd);
+        const { model } = await resolveModelTarget(ctx, target);
+        const projection = evaluateModel(model, {
+          scenario: opts.scenario,
+          overrides: opts.blendActuals ? { blendActuals: true } : undefined,
+        });
+        if (opts.json) {
+          printJson(projection);
+          return;
+        }
+        const m = projection.metrics;
+        const lines = [
           `Model: ${model.metadata.name} (${model.metadata.id}) [${projection.scenario.toUpperCase()}]`,
           `Ending ARR (M${projection.horizonMonths}): ${m.endingArr} ${model.metadata.currency}`,
           `Ending MRR: ${m.endingMrr} | Customers: ${m.endingCustomers} | ARPA: ${m.blendedArpa}`,
           `Gross Margin: ${m.grossMarginPct}% | LTV:CAC: ${m.ltvToCac}x | Payback: ${m.cacPaybackMonths} mo`,
           `NRR: ${m.nrrPct}% | GRR: ${m.grrPct}% | Rule of 40: ${m.ruleOf40}% | Burn Multiple: ${m.burnMultiple}x`,
           `Ending Cash: ${projection.endingCash} | Break-Even Month: ${projection.breakEvenMonth ?? 'N/A'} | Cash-Out Month: ${projection.cashOutMonth ?? 'None'}`,
-        ].join('\n') + '\n',
-      );
-    });
+        ];
+        if (projection.actualsBlendedMonths > 0) {
+          lines.push(`Rolling Reforecast: Blended M1-M${projection.actualsBlendedMonths} Actuals`);
+        }
+        process.stdout.write(lines.join('\n') + '\n');
+      },
+    );
 
   // scenarios
   program
@@ -297,6 +310,7 @@ export function createCliProgram(): Command {
     .description('Run Monte Carlo, Tornado, 2D Matrix, or Goal-Seek simulation')
     .option('--mode <mode>', 'Simulation mode: mc | tornado | matrix | goalseek', 'mc')
     .option('-n, --iterations <n>', 'Monte Carlo iterations', '1000')
+    .option('--runs <n>', 'Alias for --iterations')
     .option('--seed <n>', 'PRNG seed', '42')
     .option('-s, --scenario <scenario>', 'Scenario: bear | base | bull', 'base')
     .option('--swing <pct>', 'Tornado +/- swing percentage', '20')
@@ -364,7 +378,7 @@ export function createCliProgram(): Command {
       }
 
       const mc = runMonteCarlo(model, {
-        iterations: Number(opts.iterations ?? 1000),
+        iterations: Number(opts.runs ?? opts.iterations ?? 1000),
         seed: Number(opts.seed ?? 42),
         scenario,
       });
@@ -561,6 +575,34 @@ export function createCliProgram(): Command {
       );
     });
 
+  // captable
+  program
+    .command('captable <model>')
+    .description('Evaluate founding, SAFE, and priced-round cap table ownership waterfall')
+    .option('--pool <pct>', 'Initial founding option pool percentage', '10')
+    .option('--json', 'Output JSON')
+    .action(
+      async (target: string, opts: { pool: string; json?: boolean }, cmd: Command) => {
+        const ctx = getCtxFromCommand(cmd);
+        const { model } = await resolveModelTarget(ctx, target);
+        const poolPct = Number(opts.pool);
+        const result = evaluateCapTable(model, poolPct);
+        if (opts.json) {
+          printJson(result);
+          return;
+        }
+        const lines = [
+          `Cap Table Waterfall: ${model.metadata.name} (${model.metadata.id})`,
+          `Total Raised: ${result.totalRaised} ${model.metadata.currency} | Total Founder Dilution: ${result.totalFounderDilutionPct}%`,
+          ...result.snapshots.map(
+            (s) =>
+              `  M${s.month}\t${s.name} [${s.instrument}]\tFounders=${s.foundersPct}%\tPool=${s.optionPoolPct}%\tSAFE=${s.safeHoldersPct}%\tInvestors=${s.investorsPct}%\tPostMoney=${s.postMoneyValuation}`,
+          ),
+        ];
+        process.stdout.write(lines.join('\n') + '\n');
+      },
+    );
+
   // 10. lean
   program
     .command('lean <model>')
@@ -586,21 +628,44 @@ export function createCliProgram(): Command {
   // 11. export
   program
     .command('export <model>')
-    .description('Export memo, html, csv, specforge, mermaid, or json artifacts')
-    .requiredOption('-f, --format <format>', 'Format: memo | markdown | html | csv | specforge | mermaid | json')
-    .option('-o, --out <dir>', 'Output directory to write exported files')
+    .description('Export xlsx, memo, html, csv, specforge, mermaid, or json artifacts')
+    .requiredOption('-f, --format <format>', 'Format: xlsx | memo | markdown | html | csv | specforge | mermaid | json')
+    .option('-o, --out <dir>', 'Output directory (or .xlsx file path) to write exported files')
     .option('-s, --scenario <scenario>', 'Scenario: bear | base | bull', 'base')
+    .option('--blend-actuals', 'Blend recorded monthly actuals into forecast (Rolling Reforecast)')
     .action(
       async (
         target: string,
-        opts: { format: string; out?: string; scenario: ScenarioName },
+        opts: { format: string; out?: string; scenario: ScenarioName; blendActuals?: boolean },
         cmd: Command,
       ) => {
         const ctx = getCtxFromCommand(cmd);
         const { model } = await resolveModelTarget(ctx, target);
-        const projection = evaluateModel(model, { scenario: opts.scenario });
+        const overrides = opts.blendActuals ? { blendActuals: true } : undefined;
         const fmt = opts.format.toLowerCase();
 
+        if (fmt === 'xlsx') {
+          const bytes = await ctx.evaluateModel.exportExcel(model, {
+            scenario: opts.scenario,
+            overrides,
+          });
+          const defaultFilename = `${model.metadata.id}-${opts.scenario}.xlsx`;
+          let dest: string;
+          if (opts.out) {
+            const resolvedOut = resolve(opts.out);
+            dest = resolvedOut.toLowerCase().endsWith('.xlsx')
+              ? resolvedOut
+              : join(resolvedOut, defaultFilename);
+          } else {
+            dest = resolve(defaultFilename);
+          }
+          await mkdir(dirname(dest), { recursive: true });
+          await writeFile(dest, Buffer.from(bytes));
+          process.stdout.write(`Exported Excel workbook (${bytes.byteLength} bytes) to:\n  - ${dest}\n`);
+          return;
+        }
+
+        const projection = evaluateModel(model, { scenario: opts.scenario, overrides });
         const files: Record<string, string> = {};
         switch (fmt) {
           case 'memo':
@@ -637,7 +702,7 @@ export function createCliProgram(): Command {
             break;
           default:
             throw new ModelValidationError(
-              `Unsupported export format '${fmt}'. Expected: memo, html, csv, specforge, mermaid, json`,
+              `Unsupported export format '${fmt}'. Expected: xlsx, memo, html, csv, specforge, mermaid, json`,
             );
         }
 
@@ -858,7 +923,7 @@ export function createCliProgram(): Command {
   // 13. mcp
   program
     .command('mcp')
-    .description('Start the native stdio JSON-RPC 2.0 MCP server (16 tools)')
+    .description('Start the native stdio JSON-RPC 2.0 MCP server (17 tools)')
     .action(async (_opts: unknown, cmd: Command) => {
       const globals = cmd.optsWithGlobals() as {
         modelsDir?: string;

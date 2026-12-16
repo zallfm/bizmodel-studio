@@ -1,5 +1,5 @@
 /**
- * Native Line-Delimited JSON-RPC 2.0 Stdio MCP Server (16 Tools).
+ * Native Line-Delimited JSON-RPC 2.0 Stdio MCP Server (17 Tools).
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
@@ -108,6 +108,10 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       properties: {
         modelId: { type: 'string' },
         scenario: { type: 'string', enum: SCENARIO_ENUM, default: 'base' },
+        blendActuals: {
+          type: 'boolean',
+          description: 'Blend recorded monthly actuals into the forecast (Rolling Reforecast)',
+        },
         overrides: {
           type: 'object',
           properties: {
@@ -121,6 +125,9 @@ export const MCP_TOOLS: McpToolDefinition[] = [
             cogsPctOfRevenue: { type: 'number' },
             fixedMonthlyOpex: { type: 'number' },
             annualBillingSharePct: { type: 'number' },
+            initialCash: { type: 'number' },
+            discountRatePct: { type: 'number' },
+            blendActuals: { type: 'boolean' },
           },
         },
       },
@@ -304,6 +311,19 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'evaluate_cap_table',
+    description: 'Evaluate founding, pre/post-money SAFE, and priced-round cap table ownership waterfall and dilution.',
+    inputSchema: {
+      type: 'object',
+      required: ['modelId'],
+      properties: {
+        modelId: { type: 'string' },
+        initialOptionPoolPct: { type: 'number', minimum: 0, maximum: 99, default: 10 },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 function getDriverBaseValue(model: BusinessModel, driver: TornadoDriverKey): number {
@@ -381,9 +401,16 @@ async function executeTool(
       );
     }
     case 'evaluate_financial_model': {
+      const rawOverrides = (args.overrides as DriverOverrides | undefined) ?? {};
+      const overrides: DriverOverrides | undefined =
+        typeof args.blendActuals === 'boolean'
+          ? { ...rawOverrides, blendActuals: args.blendActuals }
+          : Object.keys(rawOverrides).length > 0
+            ? rawOverrides
+            : undefined;
       return ctx.evaluateModel.execute(String(args.modelId ?? ''), {
         scenario: args.scenario as ScenarioName | undefined,
-        overrides: args.overrides as DriverOverrides | undefined,
+        overrides,
       });
     }
     case 'compare_scenarios': {
@@ -526,6 +553,11 @@ async function executeTool(
         instructions: String(args.instructions ?? ''),
       };
       return ctx.manageSkills.createOrUpdate(skill);
+    }
+    case 'evaluate_cap_table': {
+      const poolPct =
+        typeof args.initialOptionPoolPct === 'number' ? args.initialOptionPoolPct : 10;
+      return ctx.evaluateModel.evaluateCapTable(String(args.modelId ?? ''), poolPct);
     }
     default:
       throw new Error(`Unknown MCP tool '${name}'`);
