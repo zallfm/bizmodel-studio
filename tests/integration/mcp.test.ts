@@ -13,7 +13,7 @@ import {
 const PROJECT_ROOT = resolve(import.meta.dirname, '../..');
 const CLI_ENTRY = join(PROJECT_ROOT, 'src/interfaces/cli/index.ts');
 
-describe('MCP Server Integration Tests (16 Tools)', () => {
+describe('MCP Server Integration Tests (17 Tools)', () => {
   let workDir: string;
   let modelsDir: string;
   let skillsDir: string;
@@ -30,7 +30,7 @@ describe('MCP Server Integration Tests (16 Tools)', () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it('implements initialize, notifications/initialized, tools/list, and all 16 tools/call handlers', async () => {
+  it('implements initialize, notifications/initialized, tools/list, and all 17 tools/call handlers', async () => {
     const ctx = createAppContext({ modelsDir, skillsDir });
     const handle = createMcpRequestHandler(ctx);
 
@@ -48,7 +48,7 @@ describe('MCP Server Integration Tests (16 Tools)', () => {
 
     const listResp = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const tools = (listResp?.result as { tools: typeof MCP_TOOLS }).tools;
-    expect(tools).toHaveLength(16);
+    expect(tools).toHaveLength(17);
     expect(tools.map((t) => t.name)).toEqual([
       'list_models',
       'get_model',
@@ -66,6 +66,7 @@ describe('MCP Server Integration Tests (16 Tools)', () => {
       'export_board_memo',
       'list_skills',
       'create_skill',
+      'evaluate_cap_table',
     ]);
 
     const callTool = async (name: string, args: Record<string, unknown>, id: number) => {
@@ -98,10 +99,11 @@ describe('MCP Server Integration Tests (16 Tools)', () => {
 
     const evalRes = await callTool(
       'evaluate_financial_model',
-      { modelId: 'b2b-saas-plg', scenario: 'base' },
+      { modelId: 'b2b-saas-plg', scenario: 'base', blendActuals: true },
       13,
     );
     expect(evalRes.metrics.endingArr).toBeGreaterThan(0);
+    expect(evalRes.actualsBlendedMonths).toBe(6);
 
     const scenRes = await callTool('compare_scenarios', { modelId: 'b2b-saas-plg' }, 14);
     expect(scenRes.bull.metrics.endingArr).toBeGreaterThan(scenRes.bear.metrics.endingArr);
@@ -189,6 +191,14 @@ describe('MCP Server Integration Tests (16 Tools)', () => {
       25,
     );
     expect(createdSkill.id).toBe('mcp-skill');
+
+    const capRes = await callTool(
+      'evaluate_cap_table',
+      { modelId: 'enterprise-saas-sales', initialOptionPoolPct: 10 },
+      26,
+    );
+    expect(capRes.snapshots).toHaveLength(3);
+    expect(capRes.totalFounderDilutionPct).toBeLessThanOrEqual(45);
   });
 
   it('communicates over real stdio line-delimited JSON-RPC subprocess', async () => {
@@ -235,7 +245,7 @@ describe('MCP Server Integration Tests (16 Tools)', () => {
 
     expect(responses[0]?.id).toBe(1);
     expect(responses[1]?.id).toBe(2);
-    expect((responses[1]?.result as { tools: unknown[] }).tools).toHaveLength(16);
+    expect((responses[1]?.result as { tools: unknown[] }).tools).toHaveLength(17);
     expect(responses[2]?.id).toBe(3);
   });
 });

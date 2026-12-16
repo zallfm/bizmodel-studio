@@ -43,7 +43,7 @@ describe('HTTP REST API Integration Tests', () => {
 
     const docsJson = await app.inject({ method: 'GET', url: '/docs/json' });
     expect(docsJson.statusCode).toBe(200);
-    expect(Object.keys(docsJson.json().paths)).toHaveLength(22);
+    expect(Object.keys(docsJson.json().paths)).toHaveLength(25);
 
     const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
     expect(tpl.statusCode).toBe(200);
