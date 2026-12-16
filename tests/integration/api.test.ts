@@ -210,6 +210,64 @@ describe('HTTP REST API Integration Tests', () => {
     expect(evalRes.json().projection.metrics.endingArr).toBeGreaterThan(3500000);
     expect(evalRes.json().lint.score).toBeGreaterThanOrEqual(80);
 
+    // Reject illegal / out-of-range Driver Rail overrides with HTTP 400
+    for (const badOverride of [
+      { cac: -50 },
+      { monthlyLogoChurnRatePct: 150 },
+      { priceMultiplier: 0 },
+      { discountRatePct: 120 },
+    ]) {
+      const badEval = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models/b2b-saas-plg/evaluate',
+        payload: { scenario: 'base', overrides: badOverride },
+      });
+      expect(badEval.statusCode).toBe(400);
+      expect(badEval.json().error.code).toBe('MODEL_VALIDATION_ERROR');
+    }
+
+    // All 8 Driver Rail overrides apply live to projection, businessCase, and scenario-aware lint
+    const allDriversEval = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/evaluate',
+      payload: {
+        scenario: 'bear',
+        overrides: {
+          monthlyNewCustomers: 22,
+          monthlyCustomerGrowthRatePct: -5,
+          monthlyLogoChurnRatePct: 2.4,
+          monthlyExpansionRatePct: 3.4,
+          priceMultiplier: 1.15,
+          cac: 520,
+          initialCash: 1800000,
+          discountRatePct: 13,
+        },
+      },
+    });
+    expect(allDriversEval.statusCode).toBe(200);
+    expect(allDriversEval.json().projection.scenario).toBe('bear');
+    expect(allDriversEval.json().businessCase.discountRatePct).toBe(13);
+
+    const bullEval = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/evaluate',
+      payload: { scenario: 'bull', overrides: { initialCash: 250000 } },
+    });
+    const bearEval = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/evaluate',
+      payload: { scenario: 'bear', overrides: { initialCash: 250000 } },
+    });
+    expect(bullEval.statusCode).toBe(200);
+    expect(bearEval.statusCode).toBe(200);
+    const fm15Bull = bullEval
+      .json()
+      .lint.rules.find((r: { ruleId: string; metricValue?: number }) => r.ruleId === 'FM15');
+    const fm15Bear = bearEval
+      .json()
+      .lint.rules.find((r: { ruleId: string; metricValue?: number }) => r.ruleId === 'FM15');
+    expect(fm15Bear.metricValue).toBeGreaterThanOrEqual(fm15Bull.metricValue);
+
     const scenRes = await app.inject({
       method: 'GET',
       url: '/api/v1/models/b2b-saas-plg/scenarios',

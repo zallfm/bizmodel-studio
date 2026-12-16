@@ -28,7 +28,10 @@ import {
   parseVanWestendorpCsv,
   roundCents,
 } from '../../../domain/index.js';
-import { assertValidSlug } from '../../../infrastructure/storage/model-schema-validator.js';
+import {
+  assertValidSlug,
+  validateDriverOverrides,
+} from '../../../infrastructure/storage/model-schema-validator.js';
 
 function parseScenarioParam(raw?: string): ScenarioName {
   if (raw === undefined || raw === '') return 'base';
@@ -98,14 +101,14 @@ export async function registerAnalyticsRoutes(
     const id = assertValidSlug(request.params.id, 'model');
     const model = await ctx.manageModels.get(id);
     const scenario = parseScenarioParam(request.body?.scenario);
-    const overrides = request.body?.overrides;
+    const overrides = validateDriverOverrides(request.body?.overrides);
     const effectiveModel = applyDriverOverrides(model, overrides);
     const projection = await ctx.evaluateModel.execute(model, { scenario, overrides });
     const businessCase = evaluateBusinessCase(effectiveModel);
     const lint = lintModel(effectiveModel, {
+      scenario,
       projection,
       businessCase,
-      overrides,
       monteCarloIterations: 150,
       seed: 42,
     });

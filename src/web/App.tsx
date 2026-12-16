@@ -130,6 +130,8 @@ export function App() {
   const [aiCfoOpen, setAiCfoOpen] = useState(false);
 
   const debounceRef = useRef<number | null>(null);
+  const evalSeqRef = useRef(0);
+  const evalAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -192,6 +194,9 @@ export function App() {
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
+    evalAbortRef.current?.abort();
+    evalAbortRef.current = null;
+    evalSeqRef.current += 1;
     setBlendActuals(false);
     setLoading(true);
     setError(null);
@@ -218,6 +223,12 @@ export function App() {
 
     return () => {
       cancelled = true;
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      evalAbortRef.current?.abort();
+      evalAbortRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedModelId]);
@@ -233,21 +244,38 @@ export function App() {
       if (debounceRef.current !== null) {
         window.clearTimeout(debounceRef.current);
       }
+      evalAbortRef.current?.abort();
+      const seq = ++evalSeqRef.current;
       setEvaluating(true);
+
       debounceRef.current = window.setTimeout(() => {
+        const controller = new AbortController();
+        evalAbortRef.current = controller;
         api
-          .evaluateModel(modelId, {
-            scenario: nextScenario,
-            overrides: toDriverOverrides(nextDrivers, nextBlendActuals),
-          })
+          .evaluateModel(
+            modelId,
+            {
+              scenario: nextScenario,
+              overrides: toDriverOverrides(nextDrivers, nextBlendActuals),
+            },
+            controller.signal,
+          )
           .then((res) => {
+            if (seq !== evalSeqRef.current || controller.signal.aborted) return;
+            setError(null);
             setProjection(res.projection);
             setLint(res.lint);
             setBusinessCase(res.businessCase ?? null);
           })
-          .catch(() => undefined)
+          .catch((err) => {
+            if (seq !== evalSeqRef.current || controller.signal.aborted) return;
+            if (err instanceof Error && err.name === 'AbortError') return;
+            setError(err instanceof Error ? err.message : 'Live evaluation failed');
+          })
           .finally(() => {
-            setEvaluating(false);
+            if (seq === evalSeqRef.current) {
+              setEvaluating(false);
+            }
           });
       }, 150);
     },

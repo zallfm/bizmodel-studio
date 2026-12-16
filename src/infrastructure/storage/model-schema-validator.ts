@@ -7,6 +7,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 import {
   type BusinessModel,
+  type DriverOverrides,
   ModelValidationError,
 } from '../../domain/index.js';
 
@@ -256,6 +257,44 @@ export const BusinessModelSchema: z.ZodType<BusinessModel, z.ZodTypeDef, unknown
   }),
   actuals: z.array(MonthlyActualSchema).optional(),
 });
+
+export const DriverOverridesSchema: z.ZodType<DriverOverrides, z.ZodTypeDef, unknown> =
+  z
+    .object({
+      monthlyNewCustomers: z.number().finite().min(0).optional(),
+      monthlyCustomerGrowthRatePct: z.number().finite().min(-95).max(500).optional(),
+      monthlyLogoChurnRatePct: z.number().finite().min(0).max(100).optional(),
+      monthlyExpansionRatePct: z.number().finite().min(0).max(500).optional(),
+      monthlyContractionRatePct: z.number().finite().min(0).max(100).optional(),
+      priceMultiplier: z.number().finite().gt(0).max(1000).optional(),
+      cac: z.number().finite().min(0).optional(),
+      cogsPctOfRevenue: z.number().finite().min(0).max(100).optional(),
+      fixedMonthlyOpex: z.number().finite().min(0).optional(),
+      annualBillingSharePct: z.number().finite().min(0).max(100).optional(),
+      initialCash: z.number().finite().optional(),
+      discountRatePct: z.number().finite().min(0).max(100).optional(),
+      blendActuals: z.boolean().optional(),
+    })
+    .strict();
+
+export function validateDriverOverrides(raw: unknown): DriverOverrides | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  const result = DriverOverridesSchema.safeParse(raw);
+  if (!result.success) {
+    const issues = result.error.issues.map((issue) => ({
+      path: issue.path.join('.'),
+      message: issue.message,
+    }));
+    const summary = issues
+      .slice(0, 5)
+      .map((i) => (i.path ? `${i.path}: ${i.message}` : i.message))
+      .join('; ');
+    throw new ModelValidationError(`Invalid driver overrides: ${summary}`, { issues });
+  }
+  return result.data;
+}
 
 /**
  * Validates an untrusted object against BusinessModelSchema and returns the typed BusinessModel.

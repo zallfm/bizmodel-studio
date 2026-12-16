@@ -318,12 +318,14 @@ export const api = {
   evaluateModel(
     id: string,
     body?: { scenario?: ScenarioName | undefined; overrides?: DriverOverrides | undefined },
+    signal?: AbortSignal | undefined,
   ): Promise<EvaluationResponse> {
     return requestJson<EvaluationResponse>(
       `/api/v1/models/${encodeURIComponent(id)}/evaluate`,
       {
         method: 'POST',
         body: JSON.stringify(body ?? {}),
+        ...(signal ? { signal } : {}),
       },
     );
   },

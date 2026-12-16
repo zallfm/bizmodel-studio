@@ -23,10 +23,12 @@ import type {
   MonteCarloResult,
   PricingAnalysisResult,
   ProjectionResult,
+  ScenarioName,
   TornadoItem,
 } from './types.js';
 
 export interface LintModelOptions {
+  scenario?: ScenarioName | undefined;
   monteCarloIterations?: number | undefined;
   seed?: number | undefined;
   overrides?: DriverOverrides | undefined;
@@ -65,14 +67,16 @@ function makeRule(
  */
 export function lintModel(model: BusinessModel, opts?: LintModelOptions): ModelLintReport {
   const effectiveModel = opts?.overrides ? applyDriverOverrides(model, opts.overrides) : model;
-  const projection = opts?.projection ?? evaluateModel(effectiveModel);
+  const scenario: ScenarioName = opts?.scenario ?? opts?.projection?.scenario ?? 'base';
+  const projection = opts?.projection ?? evaluateModel(effectiveModel, { scenario });
   const pricing = opts?.pricing ?? analyzePricing(effectiveModel.pricing);
   const businessCase = opts?.businessCase ?? evaluateBusinessCase(effectiveModel);
-  const tornado = opts?.tornado ?? runTornadoSensitivity(effectiveModel);
+  const tornado = opts?.tornado ?? runTornadoSensitivity(effectiveModel, { scenario });
   const lean = opts?.leanAccounting ?? evaluateLeanAccounting(effectiveModel, tornado, projection);
   const monteCarlo =
     opts?.monteCarlo ??
     runMonteCarlo(effectiveModel, {
+      scenario,
       iterations: opts?.monteCarloIterations ?? 250,
       seed: opts?.seed ?? 42,
     });

@@ -3,6 +3,7 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
+import { useEffect, useState } from 'react';
 import { RotateCcw, Save } from 'lucide-react';
 import type { BusinessModel } from '../../domain/types.js';
 import { formatCompactMoney, formatMoney, getDefaultFxRate } from '../utils/format.js';
@@ -33,9 +34,12 @@ interface DriverFieldProps {
   id: string;
   label: string;
   hint: string;
+  hintTitle?: string | undefined;
   value: number;
   min: number;
   max: number;
+  hardMin?: number | undefined;
+  hardMax?: number | undefined;
   step: number;
   inputStep: '1' | 'any';
   unit: string;
@@ -57,13 +61,32 @@ function niceStep(max: number, targetSteps = 200): number {
   return Math.max(1, niceFraction * pow10);
 }
 
+function parseNumericDraft(raw: string): number | null {
+  const normalized = raw.trim().replace(',', '.');
+  if (
+    normalized === '' ||
+    normalized === '-' ||
+    normalized === '+' ||
+    normalized === '.' ||
+    normalized === '-.' ||
+    normalized === '+.'
+  ) {
+    return null;
+  }
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : null;
+}
+
 function DriverField({
   id,
   label,
   hint,
+  hintTitle,
   value,
   min,
   max,
+  hardMin,
+  hardMax,
   step,
   inputStep,
   unit,
@@ -71,6 +94,34 @@ function DriverField({
   onChange,
 }: DriverFieldProps) {
   const clampedSlider = Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState<string>(() => (Number.isFinite(value) ? String(value) : '0'));
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(Number.isFinite(value) ? String(value) : '0');
+    }
+  }, [value, focused]);
+
+  const clampCommit = (rawVal: number): number => {
+    let next = inputStep === '1' ? Math.round(rawVal) : rawVal;
+    if (hardMin !== undefined) next = Math.max(hardMin, next);
+    if (hardMax !== undefined) next = Math.min(hardMax, next);
+    return next;
+  };
+
+  const commitDraft = () => {
+    const parsed = parseNumericDraft(draft);
+    if (parsed === null) {
+      setDraft(Number.isFinite(value) ? String(value) : '0');
+      return;
+    }
+    const next = clampCommit(parsed);
+    setDraft(String(next));
+    if (Math.abs(next - value) > 1e-9) {
+      onChange(next);
+    }
+  };
 
   return (
     <div
@@ -84,13 +135,32 @@ function DriverField({
         <div className="flex items-center gap-1 shrink-0">
           <input
             id={id}
-            type="number"
-            step={inputStep}
-            value={Number.isFinite(value) ? value : 0}
+            type="text"
+            inputMode={inputStep === '1' ? 'numeric' : 'decimal'}
+            value={draft}
+            onFocus={() => setFocused(true)}
             onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (Number.isFinite(parsed)) {
-                onChange(inputStep === '1' ? Math.round(parsed) : parsed);
+              const rawText = e.target.value;
+              setDraft(rawText);
+              const parsed = parseNumericDraft(rawText);
+              if (parsed !== null) {
+                const next = clampCommit(parsed);
+                if (Math.abs(next - value) > 1e-9) {
+                  onChange(next);
+                }
+              }
+            }}
+            onBlur={() => {
+              setFocused(false);
+              commitDraft();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setFocused(false);
+                setDraft(Number.isFinite(value) ? String(value) : '0');
+                e.currentTarget.blur();
               }
             }}
             className="editorial-input font-mono-num text-right w-28 min-w-[108px] h-6 px-1.5 text-xs"
@@ -113,17 +183,21 @@ function DriverField({
         onChange={(e) => {
           const parsed = Number(e.target.value);
           if (Number.isFinite(parsed)) {
-            onChange(inputStep === '1' ? Math.round(parsed) : parsed);
+            const next = clampCommit(parsed);
+            setDraft(String(next));
+            onChange(next);
           }
         }}
         className="editorial-slider"
       />
       <div
-        className="flex items-center justify-between text-[10px] mt-0.5"
+        className="flex items-center justify-between gap-2 text-[10px] mt-0.5"
         style={{ color: 'var(--text-faint)' }}
       >
-        <span>{hint}</span>
-        <span className="font-mono-num">
+        <span className="truncate min-w-0" title={hintTitle ?? hint}>
+          {hint}
+        </span>
+        <span className="font-mono-num shrink-0 whitespace-nowrap">
           {formatRange ? `${formatRange(min)}..${formatRange(max)}` : `${min}..${max}`}
         </span>
       </div>
@@ -156,23 +230,26 @@ export function DriverRail({
 }: DriverRailProps) {
   const cur = model.metadata.currency;
   const fxScale = getDefaultFxRate('USD', cur);
+  const peakCashRef = Math.max(model.financials.initialCash, values.startingCash);
   const cashFloor = 5_000_000 * fxScale;
-  const cashTarget = Math.max(cashFloor, model.financials.initialCash * 2);
+  const cashTarget = Math.max(cashFloor, peakCashRef * 2);
   const cashQuantum = niceStep(cashTarget, 10);
   const maxCashSlider = Math.max(
     cashFloor,
-    Math.ceil((model.financials.initialCash * 2) / cashQuantum) * cashQuantum,
+    Math.ceil((peakCashRef * 2) / cashQuantum) * cashQuantum,
   );
   const cashStep = niceStep(maxCashSlider, 200);
 
-  const maxCustSlider = Math.max(250, Math.ceil((model.financials.monthlyNewCustomers * 2.5) / 50) * 50);
+  const peakCustRef = Math.max(model.financials.monthlyNewCustomers, values.monthlyNewCustomers);
+  const maxCustSlider = Math.max(250, Math.ceil((peakCustRef * 2.5) / 50) * 50);
 
+  const peakCacRef = Math.max(model.financials.cac, values.cacPerCustomer);
   const cacFloor = 5_000 * fxScale;
-  const cacTarget = Math.max(cacFloor, model.financials.cac * 2.5);
+  const cacTarget = Math.max(cacFloor, peakCacRef * 2.5);
   const cacQuantum = niceStep(cacTarget, 10);
   const maxCacSlider = Math.max(
     cacFloor,
-    Math.ceil((model.financials.cac * 2.5) / cacQuantum) * cacQuantum,
+    Math.ceil((peakCacRef * 2.5) / cacQuantum) * cacQuantum,
   );
   const cacStep = niceStep(maxCacSlider, 200);
 
@@ -224,6 +301,7 @@ export function DriverRail({
           value={values.monthlyNewCustomers}
           min={0}
           max={maxCustSlider}
+          hardMin={0}
           step={1}
           inputStep="1"
           unit="/mo"
@@ -237,6 +315,8 @@ export function DriverRail({
           value={values.monthlyAcquisitionGrowthPct}
           min={-10}
           max={25}
+          hardMin={-95}
+          hardMax={500}
           step={0.25}
           inputStep="any"
           unit="%/mo"
@@ -250,10 +330,12 @@ export function DriverRail({
           value={values.monthlyLogoChurnPct}
           min={0}
           max={15}
+          hardMin={0}
+          hardMax={100}
           step={0.1}
           inputStep="any"
           unit="%/mo"
-          onChange={(v) => patch('monthlyLogoChurnPct', Math.max(0, v))}
+          onChange={(v) => patch('monthlyLogoChurnPct', Math.min(100, Math.max(0, v)))}
         />
 
         <DriverField
@@ -263,6 +345,8 @@ export function DriverRail({
           value={values.monthlyExpansionPct}
           min={0}
           max={12}
+          hardMin={0}
+          hardMax={500}
           step={0.1}
           inputStep="any"
           unit="%/mo"
@@ -276,10 +360,12 @@ export function DriverRail({
           value={values.priceMultiplier}
           min={0.5}
           max={2.0}
+          hardMin={0.05}
+          hardMax={1000}
           step={0.05}
           inputStep="any"
           unit="x"
-          onChange={(v) => patch('priceMultiplier', Math.max(0.1, v))}
+          onChange={(v) => patch('priceMultiplier', Math.max(0.05, v))}
         />
 
         <DriverField
@@ -289,6 +375,7 @@ export function DriverRail({
           value={values.cacPerCustomer}
           min={0}
           max={maxCacSlider}
+          hardMin={0}
           step={cacStep}
           inputStep="any"
           unit={cur}
@@ -299,10 +386,12 @@ export function DriverRail({
         <DriverField
           id="driver-starting-cash"
           label="Starting Cash"
-          hint={`Opening balance (${formatMoney(values.startingCash, cur)})`}
+          hint={`Opening balance (${formatCompactMoney(values.startingCash, cur)})`}
+          hintTitle={`Opening balance (${formatMoney(values.startingCash, cur)})`}
           value={values.startingCash}
           min={0}
           max={maxCashSlider}
+          hardMin={0}
           step={cashStep}
           inputStep="any"
           unit={cur}
@@ -317,10 +406,12 @@ export function DriverRail({
           value={values.discountRatePct}
           min={1}
           max={35}
+          hardMin={0}
+          hardMax={100}
           step={0.5}
           inputStep="any"
           unit="%"
-          onChange={(v) => patch('discountRatePct', Math.max(0, v))}
+          onChange={(v) => patch('discountRatePct', Math.min(100, Math.max(0, v)))}
         />
       </div>
 
