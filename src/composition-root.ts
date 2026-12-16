@@ -16,6 +16,7 @@ import {
   RunSimulationsUseCase,
 } from './application/index.js';
 import type { AiAdvisoryRequest, AiAdvisoryResponse } from './domain/index.js';
+import { ExcelJsWorkbookExporter } from './infrastructure/export/excel-exporter.js';
 import { ByokAiAdapter, type ByokAdapterConfig } from './infrastructure/llm/byok-ai-adapter.js';
 import { FsSkillRepository } from './infrastructure/storage/fs-skill-repository.js';
 import { YamlModelRepository } from './infrastructure/storage/yaml-model-repository.js';
@@ -52,9 +53,10 @@ export function createAppContext(options?: AppContextOptions): AppContext {
   const modelRepo = new YamlModelRepository(modelsDir);
   const skillRepo = new FsSkillRepository(skillsDir);
   const defaultAiAdapter = new ByokAiAdapter(options?.aiConfig);
+  const excelExporter = new ExcelJsWorkbookExporter();
 
   const manageModels = new ManageModelsUseCase(modelRepo);
-  const evaluateModel = new EvaluateModelUseCase(modelRepo);
+  const evaluateModel = new EvaluateModelUseCase(modelRepo, excelExporter);
   const runSimulations = new RunSimulationsUseCase(modelRepo);
   const analyzePricing = new AnalyzePricingUseCase(modelRepo);
   const evaluateBusinessCase = new EvaluateBusinessCaseUseCase(modelRepo);

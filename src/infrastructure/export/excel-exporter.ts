@@ -1,0 +1,885 @@
+/**
+ * Styled 5-Sheet Live-Formula Excel Workbook Exporter using ExcelJS.
+ * Sheets: Summary, 36Mo_PnL, Cohorts, Cap_Table, Business_Case.
+ * @author zallfm <16577717+zallfm@users.noreply.github.com>
+ */
+
+import ExcelJS from 'exceljs';
+import type { ExcelExportInput, ExcelWorkbookExporterPort } from '../../application/index.js';
+import { roundCents } from '../../domain/index.js';
+
+const HEADER_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FF0E1512' },
+};
+
+const HEADER_FONT: Partial<ExcelJS.Font> = {
+  bold: true,
+  color: { argb: 'FFFAF8F4' },
+  size: 11,
+};
+
+const TOTAL_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFE8EFEA' },
+};
+
+const ZEBRA_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFF7F5F0' },
+};
+
+const THIN_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FFD6D3CD' } },
+  left: { style: 'thin', color: { argb: 'FFD6D3CD' } },
+  bottom: { style: 'thin', color: { argb: 'FFD6D3CD' } },
+  right: { style: 'thin', color: { argb: 'FFD6D3CD' } },
+};
+
+function getCurrencyFormat(currency: string): string {
+  switch (currency.toUpperCase()) {
+    case 'EUR':
+      return '€#,##0.00;(€#,##0.00);"-"';
+    case 'GBP':
+      return '£#,##0.00;(£#,##0.00);"-"';
+    case 'IDR':
+      return '"Rp "#,##0;("Rp "#,##0);"-"';
+    case 'SGD':
+      return '"S$"#,##0.00;("S$"#,##0.00);"-"';
+    case 'AUD':
+      return '"A$"#,##0.00;("A$"#,##0.00);"-"';
+    case 'JPY':
+      return '¥#,##0;(¥#,##0);"-"';
+    case 'USD':
+    default:
+      return '$#,##0.00;($#,##0.00);"-"';
+  }
+}
+
+function styleHeaderRow(row: ExcelJS.Row, colCount: number): void {
+  row.height = 24;
+  for (let c = 1; c <= colCount; c += 1) {
+    const cell = row.getCell(c);
+    cell.fill = HEADER_FILL;
+    cell.font = HEADER_FONT;
+    cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'left' : 'right' };
+    cell.border = THIN_BORDER;
+  }
+}
+
+function styleDataRow(row: ExcelJS.Row, colCount: number, isEven: boolean): void {
+  for (let c = 1; c <= colCount; c += 1) {
+    const cell = row.getCell(c);
+    if (isEven) {
+      cell.fill = ZEBRA_FILL;
+    }
+    cell.border = THIN_BORDER;
+    cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'left' : 'right' };
+  }
+}
+
+function styleTotalRow(row: ExcelJS.Row, colCount: number): void {
+  row.height = 22;
+  for (let c = 1; c <= colCount; c += 1) {
+    const cell = row.getCell(c);
+    cell.fill = TOTAL_FILL;
+    cell.font = { bold: true };
+    cell.border = {
+      ...THIN_BORDER,
+      top: { style: 'medium', color: { argb: 'FF0E1512' } },
+      bottom: { style: 'double', color: { argb: 'FF0E1512' } },
+    };
+    cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'left' : 'right' };
+  }
+}
+
+function autoFitColumns(sheet: ExcelJS.Worksheet, minWidth = 12, maxWidth = 38): void {
+  sheet.columns.forEach((col) => {
+    let maxLen = minWidth;
+    col.eachCell?.({ includeEmpty: false }, (cell) => {
+      const val = cell.value;
+      let text = '';
+      if (val && typeof val === 'object' && 'formula' in val) {
+        const res = (val as ExcelJS.CellFormulaValue).result;
+        text = res !== undefined ? String(res) : String((val as ExcelJS.CellFormulaValue).formula);
+      } else if (val !== null && val !== undefined) {
+        text = String(val);
+      }
+      if (text.length + 3 > maxLen) {
+        maxLen = text.length + 3;
+      }
+    });
+    col.width = Math.min(maxWidth, Math.max(minWidth, maxLen));
+  });
+}
+
+function buildPnlSheet(
+  workbook: ExcelJS.Workbook,
+  input: ExcelExportInput,
+  currFmt: string,
+): { lastPnlRow: number; sumRow: number; totalGrossProfit: number; totalEbitda: number; totalNetIncome: number } {
+  const sheet = workbook.addWorksheet('36Mo_PnL', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const headers = [
+    'Month',
+    'Customers',
+    'MRR',
+    'ARR',
+    'Recognized Revenue',
+    'Cash Collected',
+    'COGS',
+    'Gross Profit',
+    'Gross Margin %',
+    'R&D OpEx',
+    'S&M OpEx',
+    'G&A OpEx',
+    'Total OpEx',
+    'EBITDA',
+    'Taxes',
+    'Net Income',
+    'Operating Cash Flow',
+    'Fundraising Inflow',
+    'Beginning Cash',
+    'Ending Cash',
+    'Headcount (FTE)',
+    'Ending Deferred Revenue',
+  ];
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow, headers.length);
+
+  const rows = input.projection.monthlyRows;
+  let totalCogs = 0;
+  let totalGrossProfit = 0;
+  let totalRd = 0;
+  let totalSm = 0;
+  let totalGa = 0;
+  let totalOpexSum = 0;
+  let totalEbitda = 0;
+  let totalTaxes = 0;
+  let totalNetIncome = 0;
+  let totalOcf = 0;
+
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const m = rows[idx]!;
+    const r = idx + 2;
+    totalCogs = roundCents(totalCogs + m.cogs);
+    totalGrossProfit = roundCents(totalGrossProfit + m.grossProfit);
+    totalRd = roundCents(totalRd + m.rdOpex);
+    totalSm = roundCents(totalSm + m.smOpex);
+    totalGa = roundCents(totalGa + m.gaOpex);
+    totalOpexSum = roundCents(totalOpexSum + m.totalOpex);
+    totalEbitda = roundCents(totalEbitda + m.ebitda);
+    totalTaxes = roundCents(totalTaxes + m.taxes);
+    totalNetIncome = roundCents(totalNetIncome + m.netIncome);
+    totalOcf = roundCents(totalOcf + m.operatingCashFlow);
+
+    const row = sheet.addRow([
+      `M${m.month}`,
+      m.customers,
+      m.mrr,
+      { formula: `C${r}*12`, result: m.arr },
+      m.revenue,
+      m.cashCollected,
+      m.cogs,
+      { formula: `E${r}-G${r}`, result: m.grossProfit },
+      {
+        formula: `IF(E${r}>0,H${r}/E${r},0)`,
+        result: m.revenue > 0 ? roundCents((m.grossProfit / m.revenue) * 100) / 100 : 0,
+      },
+      m.rdOpex,
+      m.smOpex,
+      m.gaOpex,
+      { formula: `J${r}+K${r}+L${r}`, result: m.totalOpex },
+      { formula: `H${r}-M${r}`, result: m.ebitda },
+      m.taxes,
+      { formula: `N${r}-O${r}`, result: m.netIncome },
+      m.operatingCashFlow,
+      m.fundraisingInflow,
+      idx === 0 ? m.beginningCash : { formula: `T${r - 1}`, result: m.beginningCash },
+      { formula: `S${r}+Q${r}+R${r}`, result: m.endingCash },
+      m.headcount,
+      m.endingDeferredRevenue,
+    ]);
+    styleDataRow(row, headers.length, idx % 2 === 1);
+
+    row.getCell(2).numFmt = '#,##0.0';
+    for (const c of [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22]) {
+      row.getCell(c).numFmt = currFmt;
+    }
+    row.getCell(9).numFmt = '0.0%';
+    row.getCell(21).numFmt = '#,##0';
+  }
+
+  const lastPnlRow = 1 + rows.length;
+  const sumRow = lastPnlRow + 1;
+  const firstRow = 2;
+  const blendedGm =
+    input.projection.totalRevenue > 0 ? totalGrossProfit / input.projection.totalRevenue : 0;
+
+  const totalRow = sheet.addRow([
+    'Total / Ending',
+    { formula: `B${lastPnlRow}`, result: input.projection.metrics.endingCustomers },
+    { formula: `C${lastPnlRow}`, result: input.projection.metrics.endingMrr },
+    { formula: `D${lastPnlRow}`, result: input.projection.metrics.endingArr },
+    { formula: `SUM(E${firstRow}:E${lastPnlRow})`, result: input.projection.totalRevenue },
+    { formula: `SUM(F${firstRow}:F${lastPnlRow})`, result: input.projection.totalCashCollected },
+    { formula: `SUM(G${firstRow}:G${lastPnlRow})`, result: totalCogs },
+    { formula: `SUM(H${firstRow}:H${lastPnlRow})`, result: totalGrossProfit },
+    { formula: `IF(E${sumRow}>0,H${sumRow}/E${sumRow},0)`, result: blendedGm },
+    { formula: `SUM(J${firstRow}:J${lastPnlRow})`, result: totalRd },
+    { formula: `SUM(K${firstRow}:K${lastPnlRow})`, result: totalSm },
+    { formula: `SUM(L${firstRow}:L${lastPnlRow})`, result: totalGa },
+    { formula: `SUM(M${firstRow}:M${lastPnlRow})`, result: totalOpexSum },
+    { formula: `SUM(N${firstRow}:N${lastPnlRow})`, result: totalEbitda },
+    { formula: `SUM(O${firstRow}:O${lastPnlRow})`, result: totalTaxes },
+    { formula: `SUM(P${firstRow}:P${lastPnlRow})`, result: totalNetIncome },
+    { formula: `SUM(Q${firstRow}:Q${lastPnlRow})`, result: totalOcf },
+    { formula: `SUM(R${firstRow}:R${lastPnlRow})`, result: input.projection.totalFundraising },
+    { formula: `S${firstRow}`, result: rows[0]?.beginningCash ?? 0 },
+    { formula: `T${lastPnlRow}`, result: input.projection.endingCash },
+    { formula: `MAX(U${firstRow}:U${lastPnlRow})`, result: input.projection.peakHeadcount },
+    { formula: `V${lastPnlRow}`, result: input.projection.endingDeferredRevenue },
+  ]);
+  styleTotalRow(totalRow, headers.length);
+  totalRow.getCell(2).numFmt = '#,##0.0';
+  for (const c of [3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22]) {
+    totalRow.getCell(c).numFmt = currFmt;
+  }
+  totalRow.getCell(9).numFmt = '0.0%';
+  totalRow.getCell(21).numFmt = '#,##0';
+
+  autoFitColumns(sheet, 13, 24);
+  return { lastPnlRow, sumRow, totalGrossProfit, totalEbitda, totalNetIncome };
+}
+
+function buildCohortsSheet(
+  workbook: ExcelJS.Workbook,
+  input: ExcelExportInput,
+  currFmt: string,
+): { lastCohortRow: number } {
+  const sheet = workbook.addWorksheet('Cohorts', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const headers = [
+    'Month',
+    'Beginning MRR',
+    'New MRR',
+    'Expansion MRR',
+    'Contraction MRR',
+    'Churned MRR',
+    'Ending MRR',
+    'Ending ARR',
+    'GRR %',
+    'NRR %',
+    'New Customers',
+    'Churned Customers',
+    'Ending Customers',
+  ];
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow, headers.length);
+
+  const cohorts = input.projection.cohortRows;
+  let sumNewMrr = 0;
+  let sumExpMrr = 0;
+  let sumConMrr = 0;
+  let sumChuMrr = 0;
+  let sumNewCust = 0;
+  let sumChuCust = 0;
+
+  for (let idx = 0; idx < cohorts.length; idx += 1) {
+    const c = cohorts[idx]!;
+    const r = idx + 2;
+    sumNewMrr = roundCents(sumNewMrr + c.newMrr);
+    sumExpMrr = roundCents(sumExpMrr + c.expansionMrr);
+    sumConMrr = roundCents(sumConMrr + c.contractionMrr);
+    sumChuMrr = roundCents(sumChuMrr + c.churnedMrr);
+    sumNewCust = roundCents(sumNewCust + c.newCustomers);
+    sumChuCust = roundCents(sumChuCust + c.churnedCustomers);
+
+    const row = sheet.addRow([
+      `M${c.month}`,
+      c.beginningMrr,
+      c.newMrr,
+      c.expansionMrr,
+      c.contractionMrr,
+      c.churnedMrr,
+      { formula: `B${r}+C${r}+D${r}-E${r}-F${r}`, result: c.endingMrr },
+      { formula: `G${r}*12`, result: c.endingArr },
+      {
+        formula: `IF(B${r}>0,MIN(1,MAX(0,(B${r}-E${r}-F${r})/B${r})),1)`,
+        result: c.grrPct / 100,
+      },
+      {
+        formula: `IF(B${r}>0,MAX(0,(B${r}+D${r}-E${r}-F${r})/B${r}),1)`,
+        result: c.nrrPct / 100,
+      },
+      c.newCustomers,
+      c.churnedCustomers,
+      c.endingCustomers,
+    ]);
+    styleDataRow(row, headers.length, idx % 2 === 1);
+    for (const colIdx of [2, 3, 4, 5, 6, 7, 8]) {
+      row.getCell(colIdx).numFmt = currFmt;
+    }
+    row.getCell(9).numFmt = '0.0%';
+    row.getCell(10).numFmt = '0.0%';
+    for (const colIdx of [11, 12, 13]) {
+      row.getCell(colIdx).numFmt = '#,##0.0';
+    }
+  }
+
+  const lastCohortRow = 1 + cohorts.length;
+  const lastC = cohorts[cohorts.length - 1];
+  const totalRow = sheet.addRow([
+    'Total / Ending',
+    { formula: 'B2', result: cohorts[0]?.beginningMrr ?? 0 },
+    { formula: `SUM(C2:C${lastCohortRow})`, result: sumNewMrr },
+    { formula: `SUM(D2:D${lastCohortRow})`, result: sumExpMrr },
+    { formula: `SUM(E2:E${lastCohortRow})`, result: sumConMrr },
+    { formula: `SUM(F2:F${lastCohortRow})`, result: sumChuMrr },
+    { formula: `G${lastCohortRow}`, result: lastC?.endingMrr ?? 0 },
+    { formula: `H${lastCohortRow}`, result: lastC?.endingArr ?? 0 },
+    { formula: `I${lastCohortRow}`, result: (lastC?.grrPct ?? 100) / 100 },
+    { formula: `J${lastCohortRow}`, result: (lastC?.nrrPct ?? 100) / 100 },
+    { formula: `SUM(K2:K${lastCohortRow})`, result: sumNewCust },
+    { formula: `SUM(L2:L${lastCohortRow})`, result: sumChuCust },
+    { formula: `M${lastCohortRow}`, result: lastC?.endingCustomers ?? 0 },
+  ]);
+  styleTotalRow(totalRow, headers.length);
+  for (const colIdx of [2, 3, 4, 5, 6, 7, 8]) {
+    totalRow.getCell(colIdx).numFmt = currFmt;
+  }
+  totalRow.getCell(9).numFmt = '0.0%';
+  totalRow.getCell(10).numFmt = '0.0%';
+  for (const colIdx of [11, 12, 13]) {
+    totalRow.getCell(colIdx).numFmt = '#,##0.0';
+  }
+
+  autoFitColumns(sheet, 13, 22);
+  return { lastCohortRow };
+}
+
+function buildCapTableSheet(
+  workbook: ExcelJS.Workbook,
+  input: ExcelExportInput,
+  currFmt: string,
+): { lastCapRow: number } {
+  const sheet = workbook.addWorksheet('Cap_Table', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const headers = [
+    'Round / Milestone',
+    'Founders %',
+    'Option Pool %',
+    'SAFE Holders %',
+    'Investors %',
+    'Total %',
+    'Month',
+    'Instrument',
+    'Amount Raised',
+    'Effective Valuation',
+    'Post-Money Valuation',
+    'Round Dilution %',
+    'Cumulative Founder Dilution %',
+  ];
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow, headers.length);
+
+  const snapshots = input.capTable.snapshots;
+  for (let idx = 0; idx < snapshots.length; idx += 1) {
+    const s = snapshots[idx]!;
+    const r = idx + 2;
+    const totalPct =
+      (s.foundersPct + s.optionPoolPct + s.safeHoldersPct + s.investorsPct) / 100;
+
+    const row = sheet.addRow([
+      s.name,
+      s.foundersPct / 100,
+      s.optionPoolPct / 100,
+      s.safeHoldersPct / 100,
+      s.investorsPct / 100,
+      { formula: `SUM(B${r}:E${r})`, result: totalPct },
+      s.month,
+      s.instrument,
+      s.amount,
+      s.effectiveValuation,
+      s.postMoneyValuation,
+      s.roundDilutionPct / 100,
+      s.cumulativeFounderDilutionPct / 100,
+    ]);
+    styleDataRow(row, headers.length, idx % 2 === 1);
+    for (const colIdx of [2, 3, 4, 5, 6, 12, 13]) {
+      row.getCell(colIdx).numFmt = '0.00%';
+    }
+    row.getCell(7).numFmt = '#,##0';
+    row.getCell(8).alignment = { vertical: 'middle', horizontal: 'center' };
+    for (const colIdx of [9, 10, 11]) {
+      row.getCell(colIdx).numFmt = currFmt;
+    }
+  }
+
+  const lastCapRow = 1 + snapshots.length;
+  const sumRowIdx = lastCapRow + 1;
+  const latest = snapshots[snapshots.length - 1];
+  const totalRow = sheet.addRow([
+    'Final / Total',
+    { formula: `B${lastCapRow}`, result: (latest?.foundersPct ?? 0) / 100 },
+    { formula: `C${lastCapRow}`, result: (latest?.optionPoolPct ?? 0) / 100 },
+    { formula: `D${lastCapRow}`, result: (latest?.safeHoldersPct ?? 0) / 100 },
+    { formula: `E${lastCapRow}`, result: (latest?.investorsPct ?? 0) / 100 },
+    { formula: `SUM(B${sumRowIdx}:E${sumRowIdx})`, result: 1 },
+    '',
+    '',
+    { formula: `SUM(I2:I${lastCapRow})`, result: input.capTable.totalRaised },
+    '',
+    { formula: `K${lastCapRow}`, result: latest?.postMoneyValuation ?? 0 },
+    '',
+    {
+      formula: `M${lastCapRow}`,
+      result: input.capTable.totalFounderDilutionPct / 100,
+    },
+  ]);
+  styleTotalRow(totalRow, headers.length);
+  for (const colIdx of [2, 3, 4, 5, 6, 13]) {
+    totalRow.getCell(colIdx).numFmt = '0.00%';
+  }
+  for (const colIdx of [9, 11]) {
+    totalRow.getCell(colIdx).numFmt = currFmt;
+  }
+
+  // Final Stakeholder Breakdown section
+  sheet.addRow([]);
+  const bdHeader = sheet.addRow(['Final Stakeholder Breakdown', 'Category', 'Ownership %', 'Implied Value']);
+  styleHeaderRow(bdHeader, 4);
+  for (let i = 0; i < input.capTable.finalBreakdown.length; i += 1) {
+    const b = input.capTable.finalBreakdown[i]!;
+    const r = sheet.addRow([b.stakeholder, b.category, b.ownershipPct / 100, b.impliedValue]);
+    styleDataRow(r, 4, i % 2 === 1);
+    r.getCell(2).alignment = { vertical: 'middle', horizontal: 'center' };
+    r.getCell(3).numFmt = '0.00%';
+    r.getCell(4).numFmt = currFmt;
+  }
+
+  autoFitColumns(sheet, 14, 28);
+  return { lastCapRow };
+}
+
+function buildBusinessCaseSheet(
+  workbook: ExcelJS.Workbook,
+  input: ExcelExportInput,
+  currFmt: string,
+): { npvRow: number; irrRow: number } {
+  const sheet = workbook.addWorksheet('Business_Case', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  const bc = input.businessCase;
+  const residualVal = input.model.businessCase.oneTimeResidualValue ?? 0;
+  const horizonYears = bc.base.yearlyFlows.length;
+  const lastCfRow = 2 + horizonYears;
+  const waccRow = lastCfRow + 2;
+  const npvRow = waccRow + 1;
+  const irrRow = waccRow + 2;
+
+  const headers = [
+    'Year',
+    'CapEx',
+    'Benefit',
+    'OpEx',
+    'Residual Value',
+    'Net Cash Flow',
+    'Cumulative Cash Flow',
+    'Discounted Cash Flow',
+  ];
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow, headers.length);
+
+  // Year 0
+  const y0 = sheet.addRow([
+    0,
+    bc.initialInvestment,
+    0,
+    0,
+    0,
+    { formula: 'C2-B2-D2+E2', result: -bc.initialInvestment },
+    { formula: 'F2', result: -bc.initialInvestment },
+    { formula: 'F2', result: -bc.initialInvestment },
+  ]);
+  styleDataRow(y0, headers.length, false);
+  y0.getCell(1).numFmt = '0';
+  for (let c = 2; c <= 8; c += 1) {
+    y0.getCell(c).numFmt = currFmt;
+  }
+
+  // Years 1..N
+  for (let i = 0; i < horizonYears; i += 1) {
+    const flow = bc.base.yearlyFlows[i]!;
+    const r = i + 3;
+    const isFinal = i === horizonYears - 1;
+    const rowResidual = isFinal ? residualVal : 0;
+
+    const row = sheet.addRow([
+      flow.year,
+      0,
+      flow.benefit,
+      flow.cost,
+      rowResidual,
+      { formula: `C${r}-B${r}-D${r}+E${r}`, result: flow.netFlow },
+      { formula: `G${r - 1}+F${r}`, result: flow.cumulativeFlow },
+      { formula: `F${r}/((1+$B$${waccRow})^A${r})`, result: flow.discountedFlow },
+    ]);
+    styleDataRow(row, headers.length, i % 2 === 0);
+    row.getCell(1).numFmt = '0';
+    for (let c = 2; c <= 8; c += 1) {
+      row.getCell(c).numFmt = currFmt;
+    }
+  }
+
+  sheet.addRow([]);
+
+  const rWacc = sheet.addRow(['Discount Rate (WACC)', bc.discountRatePct / 100]);
+  styleDataRow(rWacc, 2, false);
+  rWacc.getCell(1).font = { bold: true };
+  rWacc.getCell(2).numFmt = '0.00%';
+
+  const rNpv = sheet.addRow([
+    'Base NPV',
+    { formula: `NPV(B${waccRow},F3:F${lastCfRow})+F2`, result: bc.base.npv },
+  ]);
+  styleDataRow(rNpv, 2, true);
+  rNpv.getCell(1).font = { bold: true };
+  rNpv.getCell(2).numFmt = currFmt;
+  rNpv.getCell(2).font = { bold: true };
+
+  const rIrr = sheet.addRow([
+    'Base IRR',
+    {
+      formula: `IFERROR(IRR(F2:F${lastCfRow}),0)`,
+      result: bc.base.irrPct !== null ? bc.base.irrPct / 100 : 0,
+    },
+  ]);
+  styleDataRow(rIrr, 2, false);
+  rIrr.getCell(1).font = { bold: true };
+  rIrr.getCell(2).numFmt = '0.00%';
+  rIrr.getCell(2).font = { bold: true };
+
+  const rPi = sheet.addRow([
+    'Profitability Index',
+    { formula: `IF(B2>0,(B${npvRow}+B2)/B2,0)`, result: bc.base.profitabilityIndex },
+  ]);
+  styleDataRow(rPi, 2, true);
+  rPi.getCell(2).numFmt = '0.00"x"';
+
+  const rPayback = sheet.addRow([
+    'Simple Payback (Years)',
+    bc.base.simplePaybackYears ?? 'N/A',
+  ]);
+  styleDataRow(rPayback, 2, false);
+  if (typeof bc.base.simplePaybackYears === 'number') {
+    rPayback.getCell(2).numFmt = '0.00';
+  }
+
+  const rDecision = sheet.addRow(['Decision Gate', bc.decision]);
+  styleTotalRow(rDecision, 2);
+
+  sheet.addRow([]);
+  const scenHdr = sheet.addRow(['Scenario Comparison', 'NPV', 'IRR %', 'Profitability Index', 'Payback (Yrs)', 'ROI %']);
+  styleHeaderRow(scenHdr, 6);
+  const scenarios = [bc.bear, bc.base, bc.bull];
+  for (let i = 0; i < scenarios.length; i += 1) {
+    const s = scenarios[i]!;
+    const sr = sheet.addRow([
+      s.scenario.toUpperCase(),
+      s.npv,
+      s.irrPct !== null ? s.irrPct / 100 : 0,
+      s.profitabilityIndex,
+      s.simplePaybackYears ?? 'N/A',
+      s.roiPct / 100,
+    ]);
+    styleDataRow(sr, 6, i % 2 === 1);
+    sr.getCell(2).numFmt = currFmt;
+    sr.getCell(3).numFmt = '0.00%';
+    sr.getCell(4).numFmt = '0.00"x"';
+    if (typeof s.simplePaybackYears === 'number') {
+      sr.getCell(5).numFmt = '0.00';
+    }
+    sr.getCell(6).numFmt = '0.0%';
+  }
+
+  autoFitColumns(sheet, 14, 30);
+  return { npvRow, irrRow };
+}
+
+function populateSummarySheet(
+  sheet: ExcelJS.Worksheet,
+  input: ExcelExportInput,
+  refs: {
+    lastPnlRow: number;
+    totalGrossProfit: number;
+    totalEbitda: number;
+    totalNetIncome: number;
+    lastCohortRow: number;
+    lastCapRow: number;
+    npvRow: number;
+    irrRow: number;
+  },
+  currFmt: string,
+): void {
+  const { model, projection, scenarioComparison, capTable, businessCase } = input;
+  const horizon = projection.horizonMonths;
+  const lastCohort = projection.cohortRows[projection.cohortRows.length - 1];
+
+  const titleRow = sheet.addRow([`${model.metadata.name} (${model.metadata.id}) — Board Financial Summary`]);
+  titleRow.font = { bold: true, size: 14, color: { argb: 'FF0E1512' } };
+  titleRow.height = 26;
+
+  const subRow = sheet.addRow([
+    `Scenario: ${projection.scenario.toUpperCase()} | Currency: ${model.metadata.currency} | Stage: ${model.metadata.stage} | Horizon: ${horizon}M | Actuals Blended: ${projection.actualsBlendedMonths}M`,
+  ]);
+  subRow.font = { italic: true, size: 10, color: { argb: 'FF4B5563' } };
+  sheet.addRow([]);
+
+  const kpiHdr = sheet.addRow(['Executive Board KPI (Live Formula)', 'Value', 'Cross-Sheet Reference']);
+  styleHeaderRow(kpiHdr, 3);
+
+  const liveKpis: Array<{
+    label: string;
+    formula: string;
+    result: number;
+    fmt: string;
+    note: string;
+  }> = [
+    {
+      label: `Ending ARR (M${horizon})`,
+      formula: `'36Mo_PnL'!D${refs.lastPnlRow}`,
+      result: projection.metrics.endingArr,
+      fmt: currFmt,
+      note: '36Mo_PnL Ending ARR',
+    },
+    {
+      label: `Ending MRR (M${horizon})`,
+      formula: `'36Mo_PnL'!C${refs.lastPnlRow}`,
+      result: projection.metrics.endingMrr,
+      fmt: currFmt,
+      note: '36Mo_PnL Ending MRR',
+    },
+    {
+      label: `Ending Customers (M${horizon})`,
+      formula: `'36Mo_PnL'!B${refs.lastPnlRow}`,
+      result: projection.metrics.endingCustomers,
+      fmt: '#,##0.0',
+      note: '36Mo_PnL Ending Customers',
+    },
+    {
+      label: `Total ${horizon}-Month Revenue`,
+      formula: `SUM('36Mo_PnL'!E2:E${refs.lastPnlRow})`,
+      result: projection.totalRevenue,
+      fmt: currFmt,
+      note: 'Cumulative Recognized Revenue',
+    },
+    {
+      label: `Total ${horizon}-Month Cash Collected`,
+      formula: `SUM('36Mo_PnL'!F2:F${refs.lastPnlRow})`,
+      result: projection.totalCashCollected,
+      fmt: currFmt,
+      note: 'Cumulative Cash Collected',
+    },
+    {
+      label: `Total ${horizon}-Month Gross Profit`,
+      formula: `SUM('36Mo_PnL'!H2:H${refs.lastPnlRow})`,
+      result: refs.totalGrossProfit,
+      fmt: currFmt,
+      note: 'Cumulative Gross Profit',
+    },
+    {
+      label: 'Ending Gross Margin %',
+      formula: `'36Mo_PnL'!I${refs.lastPnlRow}`,
+      result: projection.metrics.grossMarginPct / 100,
+      fmt: '0.0%',
+      note: '36Mo_PnL Ending Gross Margin',
+    },
+    {
+      label: `Total ${horizon}-Month EBITDA`,
+      formula: `SUM('36Mo_PnL'!N2:N${refs.lastPnlRow})`,
+      result: refs.totalEbitda,
+      fmt: currFmt,
+      note: 'Cumulative EBITDA',
+    },
+    {
+      label: `Total ${horizon}-Month Net Income`,
+      formula: `SUM('36Mo_PnL'!P2:P${refs.lastPnlRow})`,
+      result: refs.totalNetIncome,
+      fmt: currFmt,
+      note: 'Cumulative Net Income',
+    },
+    {
+      label: `Ending Cash (M${horizon})`,
+      formula: `'36Mo_PnL'!T${refs.lastPnlRow}`,
+      result: projection.endingCash,
+      fmt: currFmt,
+      note: '36Mo_PnL Ending Cash Balance',
+    },
+    {
+      label: 'Total Fundraising Raised',
+      formula: `SUM('36Mo_PnL'!R2:R${refs.lastPnlRow})`,
+      result: projection.totalFundraising,
+      fmt: currFmt,
+      note: 'Cumulative Equity & SAFE Inflows',
+    },
+    {
+      label: 'Ending Monthly NRR %',
+      formula: `'Cohorts'!J${refs.lastCohortRow}`,
+      result: (lastCohort?.nrrPct ?? 100) / 100,
+      fmt: '0.0%',
+      note: 'Cohorts Ending Monthly NRR',
+    },
+    {
+      label: 'Ending Monthly GRR %',
+      formula: `'Cohorts'!I${refs.lastCohortRow}`,
+      result: (lastCohort?.grrPct ?? 100) / 100,
+      fmt: '0.0%',
+      note: 'Cohorts Ending Monthly GRR',
+    },
+    {
+      label: 'Total Founder Dilution %',
+      formula: `'Cap_Table'!M${refs.lastCapRow}`,
+      result: capTable.totalFounderDilutionPct / 100,
+      fmt: '0.00%',
+      note: 'Cap_Table Cumulative Founder Dilution',
+    },
+    {
+      label: 'Business Case Base NPV',
+      formula: `'Business_Case'!B${refs.npvRow}`,
+      result: businessCase.base.npv,
+      fmt: currFmt,
+      note: 'Business_Case Live =NPV(...) Formula',
+    },
+    {
+      label: 'Business Case Base IRR',
+      formula: `'Business_Case'!B${refs.irrRow}`,
+      result: businessCase.base.irrPct !== null ? businessCase.base.irrPct / 100 : 0,
+      fmt: '0.00%',
+      note: 'Business_Case Live =IRR(...) Formula',
+    },
+  ];
+
+  for (let i = 0; i < liveKpis.length; i += 1) {
+    const item = liveKpis[i]!;
+    const row = sheet.addRow([
+      item.label,
+      { formula: item.formula, result: item.result },
+      item.note,
+    ]);
+    styleDataRow(row, 3, i % 2 === 1);
+    row.getCell(1).font = { bold: true };
+    row.getCell(2).numFmt = item.fmt;
+    row.getCell(3).alignment = { vertical: 'middle', horizontal: 'left' };
+  }
+
+  sheet.addRow([]);
+  const unitHdr = sheet.addRow(['Unit Economics & Efficiency', 'Value', 'Benchmark / Notes']);
+  styleHeaderRow(unitHdr, 3);
+  const unitRows: Array<[string, number | string, string, string]> = [
+    ['Blended ARPA', projection.metrics.blendedArpa, currFmt, 'Ending MRR / Ending Customers'],
+    ['Customer Lifetime Value (LTV)', projection.metrics.ltv, currFmt, 'Gross-margin adjusted LTV'],
+    ['Customer Acquisition Cost (CAC)', projection.metrics.cac, currFmt, 'Scenario-adjusted CAC'],
+    ['LTV : CAC Ratio', projection.metrics.ltvToCac, '0.00"x"', 'Target >= 3.0x'],
+    ['CAC Payback (Months)', projection.metrics.cacPaybackMonths, '0.0', 'Target <= 24 months'],
+    ['Annualized NRR %', projection.metrics.nrrPct / 100, '0.0%', 'Compounded 12-month NRR'],
+    ['Annualized GRR %', projection.metrics.grrPct / 100, '0.0%', 'Compounded 12-month GRR'],
+    ['Rule of 40', projection.metrics.ruleOf40 / 100, '0.0%', 'YoY ARR Growth + EBITDA Margin >= 40%'],
+    ['Burn Multiple', projection.metrics.burnMultiple, '0.00"x"', 'Target <= 2.5x'],
+    ['Magic Number', projection.metrics.magicNumber, '0.00"x"', 'Target >= 0.75x'],
+    ['Trailing 12M Monthly Burn', projection.trailingMonthlyBurn, currFmt, 'Smoothed operating cash burn'],
+    [
+      'Runway (Months)',
+      projection.runwayMonths ?? 'Self-Sustaining',
+      typeof projection.runwayMonths === 'number' ? '0.0' : '@',
+      projection.cashOutMonth ? `Cash-Out Cliff at M${projection.cashOutMonth}` : 'No cash-out within horizon',
+    ],
+    [
+      'EBITDA Break-Even Month',
+      projection.breakEvenMonth ?? 'Beyond Horizon',
+      typeof projection.breakEvenMonth === 'number' ? '0' : '@',
+      'First month with EBITDA >= 0',
+    ],
+  ];
+
+  for (let i = 0; i < unitRows.length; i += 1) {
+    const [label, val, fmt, note] = unitRows[i]!;
+    const row = sheet.addRow([label, val, note]);
+    styleDataRow(row, 3, i % 2 === 1);
+    row.getCell(2).numFmt = fmt;
+    row.getCell(3).alignment = { vertical: 'middle', horizontal: 'left' };
+  }
+
+  sheet.addRow([]);
+  const scenHdr = sheet.addRow([
+    'Scenario Comparison',
+    'Ending ARR',
+    'Total Revenue',
+    'Ending Cash',
+    'LTV:CAC',
+    'Rule of 40',
+  ]);
+  styleHeaderRow(scenHdr, 6);
+  const scenarios = [scenarioComparison.bear, scenarioComparison.base, scenarioComparison.bull];
+  for (let i = 0; i < scenarios.length; i += 1) {
+    const s = scenarios[i]!;
+    const row = sheet.addRow([
+      s.scenario.toUpperCase(),
+      s.metrics.endingArr,
+      s.totalRevenue,
+      s.endingCash,
+      s.metrics.ltvToCac,
+      s.metrics.ruleOf40 / 100,
+    ]);
+    styleDataRow(row, 6, i % 2 === 1);
+    row.getCell(2).numFmt = currFmt;
+    row.getCell(3).numFmt = currFmt;
+    row.getCell(4).numFmt = currFmt;
+    row.getCell(5).numFmt = '0.00"x"';
+    row.getCell(6).numFmt = '0.0%';
+  }
+
+  autoFitColumns(sheet, 16, 40);
+}
+
+export class ExcelJsWorkbookExporter implements ExcelWorkbookExporterPort {
+  async exportWorkbook(input: ExcelExportInput): Promise<Uint8Array> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'bizmodel-studio (zallfm)';
+    workbook.created = new Date();
+    workbook.calcProperties.fullCalcOnLoad = true;
+
+    const currFmt = getCurrencyFormat(input.model.metadata.currency);
+
+    const summarySheet = workbook.addWorksheet('Summary');
+    const pnlRefs = buildPnlSheet(workbook, input, currFmt);
+    const cohortRefs = buildCohortsSheet(workbook, input, currFmt);
+    const capRefs = buildCapTableSheet(workbook, input, currFmt);
+    const bcRefs = buildBusinessCaseSheet(workbook, input, currFmt);
+
+    populateSummarySheet(
+      summarySheet,
+      input,
+      {
+        ...pnlRefs,
+        ...cohortRefs,
+        ...capRefs,
+        ...bcRefs,
+      },
+      currFmt,
+    );
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return new Uint8Array(buffer);
+  }
+}

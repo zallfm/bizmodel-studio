@@ -115,7 +115,13 @@ const FundraisingRoundSchema = z.object({
   month: z.number().int().min(1),
   amount: z.number().finite().min(0),
   preMoneyValuation: z.number().finite().min(0),
-  instrument: z.enum(['equity', 'safe']).optional(),
+  instrument: z
+    .enum(['priced', 'safe_post_money', 'safe_pre_money', 'equity', 'safe'])
+    .optional(),
+  valuationCap: z.number().finite().min(0).optional(),
+  discountPct: z.number().finite().min(0).max(90).optional(),
+  optionPoolRefreshPct: z.number().finite().min(0).max(50).optional(),
+  optionPoolBasis: z.enum(['pre_money', 'post_money']).optional(),
 });
 
 const LeapOfFaithAssumptionSchema = z.object({
