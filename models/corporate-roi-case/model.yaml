@@ -1,0 +1,205 @@
+schemaVersion: "1.0"
+metadata:
+  id: corporate-roi-case
+  name: FinOps Automation Corporate ROI
+  description: Internal enterprise automation & cloud cost governance business case with CapEx NPV,
+    IRR, and payback gating
+  industry: Enterprise FinOps & Automation
+  currency: USD
+  stage: growth
+  createdAt: 2026-12-16T00:00:00.000Z
+  updatedAt: 2026-12-16T00:00:00.000Z
+  tags:
+    - corporate-roi
+    - capex
+    - npv-irr
+    - automation
+financials:
+  horizonMonths: 36
+  initialCash: 1200000
+  initialCustomers: 8
+  monthlyNewCustomers: 2
+  monthlyCustomerGrowthRatePct: 3.5
+  monthlyLogoChurnRatePct: 0.8
+  monthlyExpansionRatePct: 1.5
+  monthlyContractionRatePct: 0.2
+  cac: 3500
+  cogsPctOfRevenue: 15
+  variableCostPerCustomer: 25
+  fixedMonthlyOpex: 9000
+  rdOpexMonthly: 3500
+  smOpexMonthly: 2000
+  gaOpexMonthly: 2000
+  annualBillingSharePct: 100
+  annualDiscountPct: 0
+  taxRatePct: 21
+  waccPct: 10
+pricing:
+  tiers:
+    - id: dept-license
+      name: Business Unit Allocation
+      monthlyPrice: 2400
+      annualMonthlyEquivalent: 2400
+      customerMixPct: 60
+      cogsPerUserMonthly: 220
+      expansionEligible: true
+      features:
+        - Automated reconciliation
+        - SAP/ERP sync
+        - Audit trail
+    - id: global-suite
+      name: Global Shared Services Suite
+      monthlyPrice: 5200
+      annualMonthlyEquivalent: 5200
+      customerMixPct: 40
+      cogsPerUserMonthly: 480
+      expansionEligible: true
+      features:
+        - Multi-entity close
+        - Treasury sweep
+        - SOX controls
+  priceMultiplier: 1
+  vanWestendorpSurvey:
+    - respondentId: bu-1
+      tooCheap: 1200
+      cheap: 2200
+      expensive: 4800
+      tooExpensive: 7500
+    - respondentId: bu-2
+      tooCheap: 1500
+      cheap: 2500
+      expensive: 5200
+      tooExpensive: 8000
+    - respondentId: bu-3
+      tooCheap: 1400
+      cheap: 2400
+      expensive: 5000
+      tooExpensive: 7800
+    - respondentId: bu-4
+      tooCheap: 1600
+      cheap: 2700
+      expensive: 5500
+      tooExpensive: 8400
+headcount:
+  fullyLoadedMultiplier: 1.25
+  annualRaisePct: 3.5
+  roles:
+    - id: plat-eng
+      title: Automation Platform Engineer
+      department: R&D
+      baseAnnualSalary: 150000
+      startMonth: 1
+      baseCount: 2
+      triggerMetric: customers
+      triggerStep: 25
+      maxCount: 5
+    - id: finops-lead
+      title: FinOps Program Lead
+      department: G&A
+      baseAnnualSalary: 135000
+      startMonth: 1
+      baseCount: 1
+      maxCount: 2
+    - id: enablement
+      title: Internal Enablement Specialist
+      department: COGS
+      baseAnnualSalary: 95000
+      startMonth: 3
+      baseCount: 1
+      maxCount: 3
+fundraising: []
+scenarios:
+  bear:
+    newCustomersMultiplier: 0.8
+    churnMultiplier: 1.25
+    expansionMultiplier: 0.75
+    priceMultiplier: 0.95
+    cacMultiplier: 1.15
+    opexMultiplier: 1.08
+  base:
+    newCustomersMultiplier: 1
+    churnMultiplier: 1
+    expansionMultiplier: 1
+    priceMultiplier: 1
+    cacMultiplier: 1
+    opexMultiplier: 1
+  bull:
+    newCustomersMultiplier: 1.2
+    churnMultiplier: 0.85
+    expansionMultiplier: 1.2
+    priceMultiplier: 1.05
+    cacMultiplier: 0.9
+    opexMultiplier: 0.95
+uncertainties:
+  monthlyNewCustomers:
+    type: triangular
+    min: 1.5
+    mode: 2
+    max: 3
+  monthlyCustomerGrowthRatePct:
+    type: normal
+    mean: 3.5
+    stdDev: 0.6
+    min: 1
+    max: 6
+  monthlyLogoChurnRatePct:
+    type: triangular
+    min: 0.5
+    mode: 0.8
+    max: 1.3
+businessCase:
+  name: Enterprise Close & Cloud FinOps Automation CapEx
+  horizonYears: 5
+  discountRatePct: 10
+  initialInvestment: 650000
+  annualOperatingCost: 185000
+  annualBenefit: 540000
+  annualBenefitGrowthPct: 14
+  annualCostGrowthPct: 4
+  bearMultiplier: 0.8
+  bullMultiplier: 1.22
+  oneTimeResidualValue: 60000
+  hurdleIrrPct: 15
+  maxPaybackYears: 2.5
+leanAccounting:
+  northStarMetricName: Automated Close Hours Saved / Quarter
+  northStarTarget: 4200
+  valueHypothesis: Automated invoice reconciliation and cloud spend governance cut manual close labor
+    by 62% and cloud waste by 18%.
+  growthHypothesis: Internal chargeback adoption expands across 2 business units per month with zero
+    external sales friction.
+  engineOfGrowth: sticky
+  assumptions:
+    - id: roi-lofa-1
+      title: Internal Business Unit Rollout Pace
+      category: channel
+      statement: Two additional corporate business units onboard onto automated reconciliation each month.
+      impact: 5
+      uncertainty: 2
+      validationLevel: 4
+      linkedDriver: monthlyNewCustomers
+      pivotTrigger: If BU onboarding stalls below 1/month, focus on top-3 spend divisions only.
+      recommendedPivotType: zoom-in
+    - id: roi-lofa-2
+      title: Reconciliation Labor & Cloud Savings Yield
+      category: viability
+      statement: Annualized hard savings exceed $540K/yr with < 2.5 year discounted payback.
+      impact: 5
+      uncertainty: 2
+      validationLevel: 4
+      linkedDriver: priceMultiplier
+      pivotTrigger: If realized Q2 savings fall below $90K, re-scope ERP integration phase.
+      recommendedPivotType: technology
+  experiments:
+    - id: roi-exp-1
+      assumptionId: roi-lofa-2
+      name: EMEA Subsidiary Pilot Close Automation
+      hypothesis: Automated AP/AR matching cuts monthly close duration from 9 days to 4 days.
+      metricName: close_days
+      baselineValue: 9
+      targetValue: 4
+      actualValue: 3.8
+      sampleSize: 12
+      status: validated
+      learningNote: Verified $142K annualized run-rate savings in EMEA pilot alone.
+      decision: persevere

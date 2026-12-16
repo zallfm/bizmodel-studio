@@ -1,0 +1,255 @@
+schemaVersion: "1.0"
+metadata:
+  id: ai-usage-hybrid
+  name: TokenForge AI Hybrid Platform
+  description: Hybrid SaaS seat + AI inference token overage pricing model with variable GPU/API COGS
+  industry: AI Developer Infrastructure
+  currency: USD
+  stage: seed
+  createdAt: 2026-12-16T00:00:00.000Z
+  updatedAt: 2026-12-16T00:00:00.000Z
+  tags:
+    - ai
+    - usage-based
+    - hybrid-pricing
+    - llm
+financials:
+  horizonMonths: 36
+  initialCash: 1800000
+  initialCustomers: 60
+  monthlyNewCustomers: 22
+  monthlyCustomerGrowthRatePct: 6.5
+  monthlyLogoChurnRatePct: 2.4
+  monthlyExpansionRatePct: 3.4
+  monthlyContractionRatePct: 0.6
+  cac: 520
+  cogsPctOfRevenue: 28
+  variableCostPerCustomer: 16
+  fixedMonthlyOpex: 12000
+  rdOpexMonthly: 6000
+  smOpexMonthly: 5500
+  gaOpexMonthly: 2500
+  annualBillingSharePct: 25
+  annualDiscountPct: 10
+  taxRatePct: 12
+  waccPct: 13
+pricing:
+  tiers:
+    - id: dev-seat
+      name: Builder Seat + 2M Tokens
+      monthlyPrice: 79
+      annualMonthlyEquivalent: 71
+      customerMixPct: 48
+      cogsPerUserMonthly: 21
+      expansionEligible: true
+      features:
+        - Base seat
+        - 2M inference tokens
+        - Usage alerts
+    - id: team-overage
+      name: Team + Token Overage Pack
+      monthlyPrice: 249
+      annualMonthlyEquivalent: 224
+      customerMixPct: 37
+      cogsPerUserMonthly: 68
+      expansionEligible: true
+      features:
+        - 10M tokens included
+        - $12 / extra 1M tokens
+        - Eval tracing
+    - id: dedicated-gpu
+      name: Dedicated Inference Cluster
+      monthlyPrice: 899
+      annualMonthlyEquivalent: 809
+      customerMixPct: 15
+      cogsPerUserMonthly: 240
+      expansionEligible: true
+      features:
+        - Isolated GPU pool
+        - Zero-retention SLA
+        - Custom routing
+  priceMultiplier: 1
+  vanWestendorpSurvey:
+    - respondentId: ai-1
+      tooCheap: 45
+      cheap: 95
+      expensive: 260
+      tooExpensive: 420
+    - respondentId: ai-2
+      tooCheap: 55
+      cheap: 110
+      expensive: 300
+      tooExpensive: 480
+    - respondentId: ai-3
+      tooCheap: 65
+      cheap: 130
+      expensive: 340
+      tooExpensive: 520
+    - respondentId: ai-4
+      tooCheap: 50
+      cheap: 105
+      expensive: 280
+      tooExpensive: 450
+    - respondentId: ai-5
+      tooCheap: 70
+      cheap: 145
+      expensive: 360
+      tooExpensive: 560
+    - respondentId: ai-6
+      tooCheap: 60
+      cheap: 120
+      expensive: 320
+      tooExpensive: 500
+headcount:
+  fullyLoadedMultiplier: 1.24
+  annualRaisePct: 4
+  roles:
+    - id: ml-infra
+      title: ML Systems Engineer
+      department: R&D
+      baseAnnualSalary: 170000
+      startMonth: 1
+      baseCount: 2
+      triggerMetric: mrr
+      triggerStep: 80000
+      maxCount: 10
+    - id: devrel-gtm
+      title: Developer Advocate & Growth
+      department: S&M
+      baseAnnualSalary: 130000
+      startMonth: 2
+      baseCount: 1
+      triggerMetric: customers
+      triggerStep: 220
+      maxCount: 6
+    - id: gpu-sre
+      title: Inference SRE (COGS)
+      department: COGS
+      baseAnnualSalary: 145000
+      startMonth: 3
+      baseCount: 1
+      triggerMetric: mrr
+      triggerStep: 110000
+      maxCount: 5
+    - id: ops-ga
+      title: Finance & Operations
+      department: G&A
+      baseAnnualSalary: 110000
+      startMonth: 6
+      baseCount: 1
+      maxCount: 2
+fundraising:
+  - id: ai-seed
+    name: AI Seed Round
+    month: 3
+    amount: 2200000
+    preMoneyValuation: 13000000
+    instrument: equity
+scenarios:
+  bear:
+    newCustomersMultiplier: 0.72
+    churnMultiplier: 1.3
+    expansionMultiplier: 0.7
+    priceMultiplier: 0.92
+    cacMultiplier: 1.2
+    opexMultiplier: 1.1
+  base:
+    newCustomersMultiplier: 1
+    churnMultiplier: 1
+    expansionMultiplier: 1
+    priceMultiplier: 1
+    cacMultiplier: 1
+    opexMultiplier: 1
+  bull:
+    newCustomersMultiplier: 1.32
+    churnMultiplier: 0.78
+    expansionMultiplier: 1.3
+    priceMultiplier: 1.08
+    cacMultiplier: 0.88
+    opexMultiplier: 0.95
+uncertainties:
+  monthlyNewCustomers:
+    type: triangular
+    min: 16
+    mode: 22
+    max: 30
+  monthlyLogoChurnRatePct:
+    type: triangular
+    min: 1.6
+    mode: 2.4
+    max: 3.6
+  monthlyExpansionRatePct:
+    type: normal
+    mean: 3.4
+    stdDev: 0.6
+    min: 1.5
+    max: 5.5
+  cogsPctOfRevenue:
+    type: triangular
+    min: 22
+    mode: 28
+    max: 38
+businessCase:
+  name: Quantized Speculative Decoding Pipeline
+  horizonYears: 3
+  discountRatePct: 13
+  initialInvestment: 410000
+  annualOperatingCost: 110000
+  annualBenefit: 390000
+  annualBenefitGrowthPct: 26
+  annualCostGrowthPct: 7
+  bearMultiplier: 0.78
+  bullMultiplier: 1.28
+  oneTimeResidualValue: 40000
+  hurdleIrrPct: 22
+  maxPaybackYears: 2.5
+leanAccounting:
+  northStarMetricName: Weekly Active Production Inference Teams
+  northStarTarget: 1200
+  valueHypothesis: AI teams cut LLM inference spend 38% via semantic routing and predictable seat+token packaging.
+  growthHypothesis: Usage overages drive 3.4% monthly expansion MRR as prototypes graduate into production traffic.
+  engineOfGrowth: sticky
+  assumptions:
+    - id: ai-lofa-1
+      title: Token Expansion Rate >= 3.4%/mo
+      category: viability
+      statement: Production API traffic expansion offsets variable token COGS to sustain >65% gross margin.
+      impact: 5
+      uncertainty: 3
+      validationLevel: 3
+      linkedDriver: monthlyExpansionRatePct
+      pivotTrigger: If gross margin falls below 55% due to heavy-user tokens, introduce tiered overage caps.
+      recommendedPivotType: value-capture
+    - id: ai-lofa-2
+      title: Inference COGS <= 28% of Revenue
+      category: feasibility
+      statement: Model caching and small-model routing hold blended inference COGS at or below 28%.
+      impact: 5
+      uncertainty: 3
+      validationLevel: 4
+      linkedDriver: cogsPctOfRevenue
+      pivotTrigger: If variable GPU COGS exceeds 38%, shift to bring-your-own-cloud deployment.
+      recommendedPivotType: technology
+    - id: ai-lofa-3
+      title: PLG Developer Acquisition Growth >= 6.5%/mo
+      category: channel
+      statement: SDK adoption and eval benchmarks compound monthly new paid teams at 6.5% MoM.
+      impact: 5
+      uncertainty: 3
+      validationLevel: 4
+      linkedDriver: monthlyCustomerGrowthRatePct
+      pivotTrigger: If MoM customer growth slows below 3% for 2 quarters, shift to enterprise direct GTM.
+      recommendedPivotType: channel
+  experiments:
+    - id: ai-exp-1
+      assumptionId: ai-lofa-2
+      name: Semantic Prompt Cache + Mini-Router
+      hypothesis: Semantic caching cuts upstream LLM token cost from 39% to 27% of revenue.
+      metricName: inference_cogs_pct
+      baselineValue: 39
+      targetValue: 27
+      actualValue: 28
+      sampleSize: 210
+      status: validated
+      learningNote: Hit 31% cache hit-rate on structured extraction workloads.
+      decision: persevere

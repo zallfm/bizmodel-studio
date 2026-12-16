@@ -1,0 +1,380 @@
+schemaVersion: "1.0"
+metadata:
+  id: b2b-saas-plg
+  name: FlowPulse PLG SaaS
+  description: Self-serve and mid-market B2B SaaS financial model with cohort retention and deferred revenue
+  industry: B2B SaaS
+  currency: USD
+  stage: seed
+  createdAt: 2026-12-16T00:00:00.000Z
+  updatedAt: 2026-12-16T00:00:00.000Z
+  tags:
+    - plg
+    - saas
+    - self-serve
+financials:
+  horizonMonths: 36
+  initialCash: 1500000
+  initialCustomers: 45
+  monthlyNewCustomers: 16
+  monthlyCustomerGrowthRatePct: 6
+  monthlyLogoChurnRatePct: 1.6
+  monthlyExpansionRatePct: 2.2
+  monthlyContractionRatePct: 0.3
+  cac: 480
+  cogsPctOfRevenue: 14
+  variableCostPerCustomer: 3
+  fixedMonthlyOpex: 8000
+  rdOpexMonthly: 3000
+  smOpexMonthly: 4000
+  gaOpexMonthly: 2000
+  annualBillingSharePct: 35
+  annualDiscountPct: 12
+  taxRatePct: 15
+  waccPct: 12
+pricing:
+  tiers:
+    - id: starter
+      name: Starter
+      monthlyPrice: 69
+      annualMonthlyEquivalent: 59
+      customerMixPct: 50
+      cogsPerUserMonthly: 5
+      expansionEligible: true
+      features:
+        - Core workspace
+        - 3 team seats
+        - CSV export
+    - id: growth
+      name: Growth
+      monthlyPrice: 169
+      annualMonthlyEquivalent: 149
+      customerMixPct: 38
+      cogsPerUserMonthly: 12
+      expansionEligible: true
+      features:
+        - Unlimited models
+        - Monte Carlo
+        - REST API
+    - id: scale
+      name: Scale
+      monthlyPrice: 449
+      annualMonthlyEquivalent: 395
+      customerMixPct: 12
+      cogsPerUserMonthly: 28
+      expansionEligible: false
+      features:
+        - SAML SSO
+        - Dedicated support
+        - Custom SKILL.md
+  priceMultiplier: 1
+  vanWestendorpSurvey:
+    - respondentId: r-001
+      tooCheap: 40
+      cheap: 80
+      expensive: 165
+      tooExpensive: 240
+    - respondentId: r-002
+      tooCheap: 55
+      cheap: 95
+      expensive: 185
+      tooExpensive: 265
+    - respondentId: r-003
+      tooCheap: 65
+      cheap: 110
+      expensive: 205
+      tooExpensive: 285
+    - respondentId: r-004
+      tooCheap: 35
+      cheap: 70
+      expensive: 140
+      tooExpensive: 210
+    - respondentId: r-005
+      tooCheap: 75
+      cheap: 120
+      expensive: 215
+      tooExpensive: 300
+    - respondentId: r-006
+      tooCheap: 50
+      cheap: 90
+      expensive: 175
+      tooExpensive: 250
+    - respondentId: r-007
+      tooCheap: 45
+      cheap: 85
+      expensive: 160
+      tooExpensive: 235
+    - respondentId: r-008
+      tooCheap: 85
+      cheap: 135
+      expensive: 230
+      tooExpensive: 320
+    - respondentId: r-009
+      tooCheap: 70
+      cheap: 115
+      expensive: 195
+      tooExpensive: 275
+    - respondentId: r-010
+      tooCheap: 42
+      cheap: 78
+      expensive: 150
+      tooExpensive: 220
+    - respondentId: r-011
+      tooCheap: 90
+      cheap: 140
+      expensive: 225
+      tooExpensive: 310
+    - respondentId: r-012
+      tooCheap: 60
+      cheap: 105
+      expensive: 190
+      tooExpensive: 270
+    - respondentId: r-013
+      tooCheap: 48
+      cheap: 88
+      expensive: 170
+      tooExpensive: 245
+    - respondentId: r-014
+      tooCheap: 80
+      cheap: 125
+      expensive: 200
+      tooExpensive: 280
+    - respondentId: r-015
+      tooCheap: 105
+      cheap: 155
+      expensive: 245
+      tooExpensive: 340
+    - respondentId: r-016
+      tooCheap: 38
+      cheap: 72
+      expensive: 145
+      tooExpensive: 215
+    - respondentId: r-017
+      tooCheap: 52
+      cheap: 92
+      expensive: 180
+      tooExpensive: 260
+    - respondentId: r-018
+      tooCheap: 95
+      cheap: 145
+      expensive: 220
+      tooExpensive: 295
+    - respondentId: r-019
+      tooCheap: 110
+      cheap: 160
+      expensive: 240
+      tooExpensive: 330
+    - respondentId: r-020
+      tooCheap: 44
+      cheap: 82
+      expensive: 158
+      tooExpensive: 230
+    - respondentId: r-021
+      tooCheap: 58
+      cheap: 100
+      expensive: 188
+      tooExpensive: 268
+    - respondentId: r-022
+      tooCheap: 100
+      cheap: 150
+      expensive: 210
+      tooExpensive: 290
+    - respondentId: r-023
+      tooCheap: 115
+      cheap: 165
+      expensive: 235
+      tooExpensive: 325
+    - respondentId: r-024
+      tooCheap: 36
+      cheap: 74
+      expensive: 148
+      tooExpensive: 218
+    - respondentId: r-025
+      tooCheap: 120
+      cheap: 170
+      expensive: 228
+      tooExpensive: 315
+headcount:
+  fullyLoadedMultiplier: 1.22
+  annualRaisePct: 4
+  roles:
+    - id: eng-core
+      title: Founding Engineer
+      department: R&D
+      baseAnnualSalary: 145000
+      startMonth: 1
+      baseCount: 2
+      triggerMetric: mrr
+      triggerStep: 65000
+      maxCount: 8
+    - id: gtm-growth
+      title: Product Growth & AE
+      department: S&M
+      baseAnnualSalary: 115000
+      startMonth: 3
+      baseCount: 1
+      triggerMetric: customers
+      triggerStep: 180
+      maxCount: 6
+    - id: fin-ops
+      title: Finance & RevOps Lead
+      department: G&A
+      baseAnnualSalary: 105000
+      startMonth: 6
+      baseCount: 1
+      maxCount: 2
+    - id: cs-success
+      title: Customer Success
+      department: COGS
+      baseAnnualSalary: 80000
+      startMonth: 4
+      baseCount: 1
+      triggerMetric: customers
+      triggerStep: 240
+      maxCount: 5
+fundraising:
+  - id: seed-ext
+    name: Seed Round
+    month: 4
+    amount: 1400000
+    preMoneyValuation: 9600000
+    instrument: equity
+scenarios:
+  bear:
+    newCustomersMultiplier: 0.75
+    churnMultiplier: 1.3
+    expansionMultiplier: 0.75
+    priceMultiplier: 0.9
+    cacMultiplier: 1.2
+    opexMultiplier: 1.1
+  base:
+    newCustomersMultiplier: 1
+    churnMultiplier: 1
+    expansionMultiplier: 1
+    priceMultiplier: 1
+    cacMultiplier: 1
+    opexMultiplier: 1
+  bull:
+    newCustomersMultiplier: 1.25
+    churnMultiplier: 0.8
+    expansionMultiplier: 1.2
+    priceMultiplier: 1.1
+    cacMultiplier: 0.9
+    opexMultiplier: 0.95
+uncertainties:
+  monthlyNewCustomers:
+    type: triangular
+    min: 13
+    mode: 16
+    max: 21
+  monthlyCustomerGrowthRatePct:
+    type: normal
+    mean: 6
+    stdDev: 0.8
+    min: 2.5
+    max: 9.5
+  monthlyLogoChurnRatePct:
+    type: triangular
+    min: 1.1
+    mode: 1.6
+    max: 2.4
+  priceMultiplier:
+    type: normal
+    mean: 1
+    stdDev: 0.05
+    min: 0.85
+    max: 1.15
+  cac:
+    type: lognormal
+    mu: 6.173786103901937
+    sigma: 0.12
+    min: 320
+    max: 760
+businessCase:
+  name: AI Copilot & Enterprise Tier Launch
+  horizonYears: 3
+  discountRatePct: 12
+  initialInvestment: 320000
+  annualOperatingCost: 95000
+  annualBenefit: 310000
+  annualBenefitGrowthPct: 22
+  annualCostGrowthPct: 6
+  bearMultiplier: 0.8
+  bullMultiplier: 1.25
+  oneTimeResidualValue: 30000
+  hurdleIrrPct: 18
+  maxPaybackYears: 2.5
+leanAccounting:
+  northStarMetricName: Weekly Active Paying Teams
+  northStarTarget: 850
+  valueHypothesis: Engineering and finance teams replace brittle spreadsheets with Git-native
+    model.yaml in under 15 minutes.
+  growthHypothesis: Self-serve CLI and Web Studio adoption converts 10% of active trial teams to
+    Growth and Scale tiers.
+  engineOfGrowth: sticky
+  assumptions:
+    - id: lofa-1
+      title: Monthly PLG Acquisition Growth
+      category: channel
+      statement: Inbound developer & finance content sustains 6% MoM growth in paid logo additions.
+      impact: 5
+      uncertainty: 3
+      validationLevel: 4
+      linkedDriver: monthlyCustomerGrowthRatePct
+      pivotTrigger: If MoM acquisition growth drops below 2.5% for 2 consecutive quarters, pivot channel.
+      recommendedPivotType: channel
+    - id: lofa-2
+      title: Base Monthly Acquisition Volume
+      category: channel
+      statement: Self-serve funnel closes at least 16 new paid teams per month at CAC <= $480.
+      impact: 5
+      uncertainty: 3
+      validationLevel: 4
+      linkedDriver: monthlyNewCustomers
+      pivotTrigger: If new paid teams fall below 10/mo for 60 days, evaluate channel pivot.
+      recommendedPivotType: channel
+    - id: lofa-3
+      title: Blended ARPA Willingness-to-Pay
+      category: pricing
+      statement: Mid-market buyers accept $145-$165 blended ARPA within the Van Westendorp corridor.
+      impact: 4
+      uncertainty: 2
+      validationLevel: 4
+      linkedDriver: priceMultiplier
+      pivotTrigger: If trial-to-paid conversion drops below 6% at $169 Growth tier, revisit value-capture.
+      recommendedPivotType: value-capture
+    - id: lofa-4
+      title: Monthly Logo Retention <= 1.6%
+      category: desirability
+      statement: Git-native workflow lock-in keeps monthly gross logo churn at or below 1.6%.
+      impact: 4
+      uncertainty: 3
+      validationLevel: 3
+      linkedDriver: monthlyLogoChurnRatePct
+      pivotTrigger: If 90-day cohort churn exceeds 3.5%/mo, execute zoom-in pivot on core reporting.
+      recommendedPivotType: zoom-in
+  experiments:
+    - id: exp-1
+      assumptionId: lofa-1
+      name: Interactive Onboarding & Linter Quickstart
+      hypothesis: Guided quickstart increases 14-day trial-to-paid conversion from 5.2% to 9.5%.
+      metricName: trial_to_paid_pct
+      baselineValue: 5.2
+      targetValue: 9.5
+      actualValue: 10.1
+      sampleSize: 340
+      status: validated
+      learningNote: Time-to-first-linted-model fell from 42 min to 11 min.
+      decision: persevere
+    - id: exp-2
+      assumptionId: lofa-3
+      name: Annual Prepay Checkout Toggle (12% Off)
+      hypothesis: Defaulting annual billing toggle raises annual contract share from 18% to 35%.
+      metricName: annual_share_pct
+      baselineValue: 18
+      targetValue: 35
+      actualValue: 36
+      sampleSize: 165
+      status: validated
+      learningNote: Upfront cash collection improved 90-day working capital substantially.
+      decision: persevere

@@ -1,0 +1,262 @@
+schemaVersion: "1.0"
+metadata:
+  id: enterprise-saas-sales
+  name: SentinelSec Enterprise Sales
+  description: Direct enterprise SaaS model with annual upfront deferred revenue, AE ramp triggers,
+    and multi-stage fundraising
+  industry: Enterprise Cybersecurity SaaS
+  currency: USD
+  stage: series-a
+  createdAt: 2026-12-16T00:00:00.000Z
+  updatedAt: 2026-12-16T00:00:00.000Z
+  tags:
+    - enterprise
+    - annual-prepay
+    - direct-sales
+financials:
+  horizonMonths: 36
+  initialCash: 2800000
+  initialCustomers: 14
+  monthlyNewCustomers: 4
+  monthlyCustomerGrowthRatePct: 4.5
+  monthlyLogoChurnRatePct: 0.9
+  monthlyExpansionRatePct: 2.5
+  monthlyContractionRatePct: 0.2
+  cac: 14500
+  cogsPctOfRevenue: 16
+  variableCostPerCustomer: 45
+  fixedMonthlyOpex: 24000
+  rdOpexMonthly: 9000
+  smOpexMonthly: 18000
+  gaOpexMonthly: 8000
+  annualBillingSharePct: 85
+  annualDiscountPct: 8
+  taxRatePct: 18
+  waccPct: 11
+pricing:
+  tiers:
+    - id: team
+      name: Business Security
+      monthlyPrice: 1200
+      annualMonthlyEquivalent: 1100
+      customerMixPct: 45
+      cogsPerUserMonthly: 120
+      expansionEligible: true
+      features:
+        - SOC2 posture
+        - 500 endpoints
+        - SSO
+    - id: enterprise
+      name: Enterprise Cloud
+      monthlyPrice: 2800
+      annualMonthlyEquivalent: 2575
+      customerMixPct: 40
+      cogsPerUserMonthly: 260
+      expansionEligible: true
+      features:
+        - SIEM connectors
+        - Custom RBAC
+        - 24/7 SLA
+    - id: regulated
+      name: Regulated Sovereign
+      monthlyPrice: 6500
+      annualMonthlyEquivalent: 5980
+      customerMixPct: 15
+      cogsPerUserMonthly: 550
+      expansionEligible: false
+      features:
+        - Dedicated VPC
+        - FedRAMP controls
+        - TAM
+  priceMultiplier: 1
+  vanWestendorpSurvey:
+    - respondentId: e-01
+      tooCheap: 700
+      cheap: 1400
+      expensive: 3200
+      tooExpensive: 5200
+    - respondentId: e-02
+      tooCheap: 900
+      cheap: 1600
+      expensive: 3600
+      tooExpensive: 5800
+    - respondentId: e-03
+      tooCheap: 1000
+      cheap: 1800
+      expensive: 4000
+      tooExpensive: 6400
+    - respondentId: e-04
+      tooCheap: 850
+      cheap: 1500
+      expensive: 3500
+      tooExpensive: 5500
+    - respondentId: e-05
+      tooCheap: 1100
+      cheap: 2000
+      expensive: 4400
+      tooExpensive: 7000
+    - respondentId: e-06
+      tooCheap: 950
+      cheap: 1700
+      expensive: 3800
+      tooExpensive: 6000
+headcount:
+  fullyLoadedMultiplier: 1.25
+  annualRaisePct: 4.5
+  roles:
+    - id: eng-platform
+      title: Principal Security Engineer
+      department: R&D
+      baseAnnualSalary: 175000
+      startMonth: 1
+      baseCount: 4
+      triggerMetric: mrr
+      triggerStep: 120000
+      maxCount: 14
+    - id: ae-enterprise
+      title: Enterprise Account Executive
+      department: S&M
+      baseAnnualSalary: 165000
+      startMonth: 1
+      baseCount: 3
+      triggerMetric: mrr
+      triggerStep: 90000
+      maxCount: 12
+    - id: se-solutions
+      title: Solutions Architect
+      department: S&M
+      baseAnnualSalary: 145000
+      startMonth: 4
+      baseCount: 1
+      triggerMetric: customers
+      triggerStep: 35
+      maxCount: 6
+    - id: tam-cogs
+      title: Technical Account Manager
+      department: COGS
+      baseAnnualSalary: 120000
+      startMonth: 2
+      baseCount: 1
+      triggerMetric: customers
+      triggerStep: 30
+      maxCount: 8
+    - id: cfo-ga
+      title: VP Finance & Legal
+      department: G&A
+      baseAnnualSalary: 160000
+      startMonth: 3
+      baseCount: 1
+      maxCount: 3
+fundraising:
+  - id: seed-bridge
+    name: Seed Extension
+    month: 2
+    amount: 2000000
+    preMoneyValuation: 14000000
+    instrument: safe
+  - id: series-a
+    name: Series A
+    month: 14
+    amount: 8500000
+    preMoneyValuation: 34000000
+    instrument: equity
+scenarios:
+  bear:
+    newCustomersMultiplier: 0.7
+    churnMultiplier: 1.4
+    expansionMultiplier: 0.7
+    priceMultiplier: 0.9
+    cacMultiplier: 1.25
+    opexMultiplier: 1.1
+  base:
+    newCustomersMultiplier: 1
+    churnMultiplier: 1
+    expansionMultiplier: 1
+    priceMultiplier: 1
+    cacMultiplier: 1
+    opexMultiplier: 1
+  bull:
+    newCustomersMultiplier: 1.3
+    churnMultiplier: 0.8
+    expansionMultiplier: 1.25
+    priceMultiplier: 1.1
+    cacMultiplier: 0.85
+    opexMultiplier: 0.95
+uncertainties:
+  monthlyNewCustomers:
+    type: triangular
+    min: 2.5
+    mode: 4
+    max: 6
+  monthlyCustomerGrowthRatePct:
+    type: normal
+    mean: 4.5
+    stdDev: 0.9
+    min: 1
+    max: 8
+  monthlyLogoChurnRatePct:
+    type: triangular
+    min: 0.5
+    mode: 0.9
+    max: 1.6
+  cac:
+    type: lognormal
+    mu: 9.581903928408666
+    sigma: 0.18
+    min: 9500
+    max: 24000
+businessCase:
+  name: FedRAMP Sovereign Region Expansion
+  horizonYears: 4
+  discountRatePct: 11
+  initialInvestment: 850000
+  annualOperatingCost: 260000
+  annualBenefit: 780000
+  annualBenefitGrowthPct: 24
+  annualCostGrowthPct: 8
+  bearMultiplier: 0.75
+  bullMultiplier: 1.3
+  oneTimeResidualValue: 120000
+  hurdleIrrPct: 20
+  maxPaybackYears: 2.5
+leanAccounting:
+  northStarMetricName: Committed Enterprise ARR Under Annual Prepay
+  northStarTarget: 12000000
+  valueHypothesis: CISOs consolidate 4 legacy compliance tools with automated real-time audit readiness.
+  growthHypothesis: Each ramped enterprise AE closes 1.2 net-new annual deals per quarter plus 2.5%
+    monthly seat expansion.
+  engineOfGrowth: paid
+  assumptions:
+    - id: ent-lofa-1
+      title: Enterprise Deal Velocity
+      category: channel
+      statement: Outbound + CISO advisory pipeline yields 4+ annual enterprise closes/month growing 4.5% MoM.
+      impact: 5
+      uncertainty: 3
+      validationLevel: 4
+      linkedDriver: monthlyCustomerGrowthRatePct
+      pivotTrigger: If sales cycle exceeds 150 days for 2 consecutive quarters, narrow to mid-market compliance.
+      recommendedPivotType: customer-segment
+    - id: ent-lofa-2
+      title: 85% Annual Upfront Prepay Acceptance
+      category: pricing
+      statement: Enterprise procurement accepts annual upfront billing with 8% prepay discount.
+      impact: 4
+      uncertainty: 2
+      validationLevel: 4
+      linkedDriver: priceMultiplier
+      pivotTrigger: If annual prepay drops below 50%, offer multi-year rate lock incentives.
+      recommendedPivotType: value-capture
+  experiments:
+    - id: ent-exp-1
+      assumptionId: ent-lofa-1
+      name: CISO Automated Gap-Assessment Workshop
+      hypothesis: Live 45-minute posture scan converts 28% of qualified security briefings into POCs.
+      metricName: briefing_to_poc_pct
+      baselineValue: 16
+      targetValue: 28
+      actualValue: 31
+      sampleSize: 48
+      status: validated
+      learningNote: Cut discovery-to-POC cycle by 3 weeks.
+      decision: persevere
