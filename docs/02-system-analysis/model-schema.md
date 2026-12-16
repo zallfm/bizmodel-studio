@@ -98,12 +98,22 @@ headcount:
       maxCount: 8                # Optional ceiling
 
 fundraising:
-  - id: seed
-    name: Seed Extension
-    month: 4
-    amount: 1500000
-    preMoneyValuation: 8500000   # Dilution = amount / (preMoneyValuation + amount)
-    instrument: equity           # equity | safe
+  - id: seed-safe
+    name: Seed Post-Money SAFE
+    month: 2
+    amount: 1000000
+    preMoneyValuation: 0
+    instrument: safe_post_money    # priced | safe_post_money | safe_pre_money | equity | safe
+    valuationCap: 10000000         # Optional SAFE valuation cap
+    discountPct: 20                # Optional SAFE conversion discount (%)
+  - id: series-a
+    name: Series A
+    month: 14
+    amount: 4000000
+    preMoneyValuation: 16000000    # Dilution = amount / (preMoneyValuation + amount)
+    instrument: priced
+    optionPoolRefreshPct: 12       # Optional target option pool (%) at priced round
+    optionPoolBasis: pre_money     # pre_money | post_money
 
 scenarios:
   bear:
@@ -309,9 +319,12 @@ $$\text{riskScore} = \text{impact}_{1..5} \times \text{uncertainty}_{1..5} \time
 
 Range: `1` to `125`. `evaluatePivotOrPersevere()` cross-checks invalidated experiments, high-risk unvalidated LOFAs aligned with top Tornado drivers, and financial sustainability to recommend `PERSEVERE`, `TUNE_ENGINE`, or `PIVOT_RECOMMENDED`.
 
----
+### 3.9 Cap Table Waterfall, Option Pool Shuffle & Rolling Reforecast (`v1.1.0`)
 
-## 4. Deterministic 18-Rule Model Linter (`FM01`–`FM18`)
+- **SAFE Conversion**: Pre-money SAFEs (`safe_pre_money`) convert relative to pre-SAFE capitalization (`effVal = min(valuationCap, preMoney * (1 - discountPct/100))`), whereas post-money SAFEs (`safe_post_money` / `safe`) lock in a fixed post-SAFE ownership slice (`amount / effVal`). Pending SAFEs convert into `Investors` at the next `priced` (or `equity`) round.
+- **Option Pool Shuffle**: When `optionPoolRefreshPct` is set on a priced round, `pre_money` basis dilutes founders and prior investors before the lead check (`neededPrePool = targetPool / (1 - leadFrac)`), whereas `post_money` basis tops up the pool after lead shares are issued.
+- **Rolling Reforecast (`DriverOverrides.blendActuals`)**: When `blendActuals: true` is passed (alongside optional `initialCash` and `discountRatePct` overrides), contiguous actuals `M1..MK` replace projected rows while seeding `initialCustomers`, `initialMrr`, and `endingCash` into the remaining projected horizon `MK+1..MH`.
+- **Smoothed Burn & Runway**: `trailingMonthlyBurn` averages operating cash flows over the trailing 12 months (`min(12, horizonMonths)`) so annual prepay renewal spikes at M36 do not distort burn multiple or runway calculations.
 
 | Rule | Check Condition | Focus |
 | --- | --- | --- |

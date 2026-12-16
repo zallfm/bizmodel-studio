@@ -5,12 +5,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8%20Strict-3178C6.svg)](./tsconfig.json)
 [![Clean Architecture](https://img.shields.io/badge/Architecture-Clean%20Architecture-10B981.svg)](./docs/03-architecture/c4-architecture.md)
-[![MCP Server](https://img.shields.io/badge/MCP%20Tools-16%20Native-8B5CF6.svg)](#mcp-server-16-native-tools)
+[![MCP Server](https://img.shields.io/badge/MCP%20Tools-17%20Native-8B5CF6.svg)](#mcp-server-17-native-tools)
 [![Model Linter](https://img.shields.io/badge/Model%20Linter-18%20Rules%20(FM01--FM18)-F59E0B.svg)](./docs/02-system-analysis/model-schema.md#4-deterministic-18-rule-model-linter-fm01fm18)
 
 ---
 
-**`bizmodel-studio`** replaces fragile, unversioned spreadsheets (`model_v14_FINAL.xlsx`) and $3,600+/yr proprietary FP&A SaaS lock-in with deterministic, Git-diffable `model.yaml` workspaces. From a single TypeScript Clean Architecture core, it runs a **36-month SaaS cohort & deferred-revenue engine**, **milestone-triggered headcount**, **Van Westendorp pricing studies**, **seeded Monte Carlo & Goal-Seek simulations**, **NPV/IRR business cases**, **Eric Ries Lean Startup Innovation Accounting**, an **18-rule CI model linter**, a **14-command CLI**, a **Fastify OpenAPI 3.1 REST API**, a **16-tool MCP server**, and an interactive **React + Recharts Web Studio**.
+**`bizmodel-studio`** replaces fragile, unversioned spreadsheets (`model_v14_FINAL.xlsx`) and $3,600+/yr proprietary FP&A SaaS lock-in with deterministic, Git-diffable `model.yaml` workspaces. From a single TypeScript Clean Architecture core, it runs a **36-month SaaS cohort & deferred-revenue engine**, **Rolling Reforecast (`blendActuals`)**, **Pre/Post-Money SAFE & Priced-Round Cap Table Waterfalls**, **milestone-triggered headcount**, **Van Westendorp pricing studies**, **seeded Monte Carlo (with 36-month fan charts) & Goal-Seek simulations**, **NPV/IRR business cases**, **Eric Ries Lean Startup Innovation Accounting**, an **18-rule CI model linter**, a **5-sheet live-formula Excel (`.xlsx`) exporter**, a **15-command CLI**, a **Fastify OpenAPI 3.1 REST API**, a **17-tool MCP server**, and an interactive **React + Recharts Web Studio**.
 
 ---
 
@@ -25,7 +25,7 @@
 | **Capital Budgeting (NPV, IRR, Payback, Bear/Base/Bull)** | Manual formulas | Partial | Not included | **Full `APPROVE / REVIEW / REJECT`** |
 | **Lean Startup Innovation Accounting (LOFA & Pivots)** | Not included | Not included | Not included | **LOFA Risk + 10 Pivot Types** |
 | **Automated 18-Rule Financial Model Linter** | None | None | None | **`FM01`–`FM18` (0–100 + CI gate)** |
-| **Native MCP Server & BYOK AI CFO (`SKILL.md`)** | None | Closed AI | None | **16 MCP Tools + 5 BYOK Providers** |
+| **Native MCP Server & BYOK AI CFO (`SKILL.md`)** | None | Closed AI | None | **17 MCP Tools + 5 BYOK Providers** |
 | **License & Self-Hosting** | Closed | $$$/seat SaaS | Open Source | **MIT Open Source (`docker` / `npx`)** |
 
 ---
@@ -37,8 +37,8 @@ flowchart LR
     subgraph Delivery["Delivery Interfaces"]
         UI["React + Tailwind v4 Web Studio\n(:4500)"]
         API["Fastify REST API + Swagger UI\n(/api/v1/* & /docs)"]
-        CLI["14-Command CLI\n(bizmodel)"]
-        MCP["16-Tool Stdio MCP Server\n(JSON-RPC)"]
+        CLI["15-Command CLI\n(bizmodel)"]
+        MCP["17-Tool Stdio MCP Server\n(JSON-RPC)"]
     end
 
     subgraph Core["Clean Architecture Core"]
@@ -105,28 +105,29 @@ node dist/interfaces/cli/index.js lint models/b2b-saas-plg/model.yaml --fail-und
 
 ---
 
-## 14-Command CLI Reference
+## 15-Command CLI Reference
 
 | Command | Description | Example |
 | --- | --- | --- |
 | `init` | Scaffold a new `model.yaml` from a built-in vertical template | `bizmodel init my-saas --template b2b-saas-plg` |
-| `eval` | Evaluate 36-month P&L, cohorts, and SaaS Board Metrics | `bizmodel eval models/b2b-saas-plg/model.yaml --scenario bull` |
+| `eval` | Evaluate 36-month P&L, cohorts, and SaaS Board Metrics (`--blend-actuals`) | `bizmodel eval models/b2b-saas-plg/model.yaml --scenario bull --blend-actuals` |
 | `lint` | Run the 18-rule model linter (`FM01`–`FM18`) with CI fail gate | `bizmodel lint models/b2b-saas-plg/model.yaml --fail-under 70` |
-| `simulate` | Run seeded Mulberry32 Monte Carlo risk simulation | `bizmodel simulate models/b2b-saas-plg/model.yaml --iterations 1000 --seed 42` |
+| `simulate` | Run seeded Mulberry32 Monte Carlo risk simulation (`--iterations` / `--runs`) | `bizmodel simulate models/b2b-saas-plg/model.yaml --runs 1000 --seed 42` |
 | `tornado` | Run 7-driver Tornado sensitivity analysis | `bizmodel tornado models/b2b-saas-plg/model.yaml --metric endingArr` |
 | `matrix` | Compute 2D sensitivity grid across two model drivers | `bizmodel matrix models/b2b-saas-plg/model.yaml` |
 | `goalseek` | Solve required driver value for a target ARR, cash, or break-even | `bizmodel goalseek models/b2b-saas-plg/model.yaml --metric endingArr --target 5000000` |
 | `pricing` | Analyze tier mix and Van Westendorp PSM (`--csv`) | `bizmodel pricing models/b2b-saas-plg/model.yaml --csv survey.csv` |
 | `case` | Evaluate capital-budgeting NPV, IRR, Payback & verdict | `bizmodel case models/b2b-saas-plg/model.yaml` |
+| `captable` | Evaluate founding, SAFE, and priced-round cap table waterfall | `bizmodel captable models/enterprise-saas-sales/model.yaml` |
 | `lean` | Score LOFA risks, Validation Ladder & Pivot-or-Persevere | `bizmodel lean models/b2b-saas-plg/model.yaml` |
-| `export` | Export `memo`, `html`, `csv`, `mermaid`, or `specforge` | `bizmodel export models/b2b-saas-plg/model.yaml --format specforge --out ./out` |
+| `export` | Export `xlsx` (5-sheet live formulas), `memo`, `html`, `csv`, `mermaid`, or `specforge` | `bizmodel export models/b2b-saas-plg/model.yaml --format xlsx --out ./out` |
 | `skills` | Manage pluggable `SKILL.md` advisory prompts (`list`, `add`, `delete`) | `bizmodel skills list` |
 | `ui` | Launch Fastify REST API + Swagger + React Web Studio (`:4500`) | `bizmodel ui --port 4500` |
 | `mcp` | Start the native stdio JSON-RPC MCP server | `bizmodel mcp` |
 
 ---
 
-## MCP Server (16 Native Tools)
+## MCP Server (17 Native Tools)
 
 Connect `bizmodel mcp` to any MCP-compatible IDE or AI agent:
 
@@ -159,6 +160,7 @@ Connect `bizmodel mcp` to any MCP-compatible IDE or AI agent:
 | `14` | `export_board_memo` | Export Board Memo Markdown, HTML, CSV pack, Mermaid graph, or SpecForge Bridge |
 | `15` | `list_skills` | List built-in and custom `SKILL.md` advisory personas |
 | `16` | `create_skill` | Create a custom `SKILL.md` persona for AI CFO prompt injection |
+| `17` | `evaluate_cap_table` | Evaluate founding, SAFE, and priced-round cap table waterfall & dilution |
 
 ---
 

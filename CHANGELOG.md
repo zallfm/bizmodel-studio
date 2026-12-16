@@ -5,6 +5,22 @@ All notable changes to **bizmodel-studio** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-16
+
+### Added
+
+- **Styled 5-Sheet Live-Formula Excel Exporter (`ExcelJsWorkbookExporter`)**:
+  - Exports `Summary`, `36Mo_PnL`, `Cohorts`, `Cap_Table`, and `Business_Case` tabs with live Excel formulas (`='36Mo_PnL'!D37`, `=SUM(...)`, `=B2+C2+D2-E2-F2`, `=NPV(...)`, `=IRR(...)`) via `GET /api/v1/models/:id/export/xlsx` and `bizmodel export --format xlsx`.
+- **Pre/Post-Money SAFE & Priced-Round Cap Table Waterfall (`evaluateCapTable`)**:
+  - Models `priced`, `safe_post_money`, and `safe_pre_money` instruments with `valuationCap`, `discountPct`, and `pre_money` vs. `post_money` `optionPoolRefreshPct` shuffles.
+  - Exposed via `GET /api/v1/models/:id/cap-table`, `bizmodel captable`, and MCP Tool #17 `evaluate_cap_table`.
+- **Rolling Reforecast (`blendActuals`) & Live Actuals Variance**:
+  - Blends contiguous monthly actuals (`M1..MK`) into projected cohorts and cash flow (`actualsBlendedMonths`), exposed across HTTP (`POST /evaluate`, `GET /actuals-variance`), CLI (`eval --blend-actuals`, `export --blend-actuals`), and MCP (`evaluate_financial_model`).
+- **True 36-Month Monte Carlo Fan Chart (`monthlyFan`)**:
+  - Captures monthly `P10 / P50 / P90` ARR and cash percentiles across simulation runs.
+- **CLI & API Enhancements**:
+  - Added `--runs` alias on `bizmodel simulate`, `assertValidSlug` guard on `GET /api/v1/models/:id`, authoritative server-side `initialCash` / `discountRatePct` overrides in `POST /evaluate` (returning `businessCase` + `FM06` lint updates), and tuned all 4 starter models to Grade A (`100/100`, `INVESTOR_READY`).
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

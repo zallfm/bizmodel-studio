@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: bizmodel-studio API
-  version: 1.0.0
+  version: 1.1.0
   description: >
     Git-native Financial Modeling, Pricing & Business Case Workbench REST API.
     Provides deterministic 36-month SaaS cohort projections, Van Westendorp pricing analysis,
@@ -138,6 +138,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BusinessModelEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
     put:
@@ -667,6 +669,112 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/models/{id}/actuals-variance:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
+    get:
+      tags: [Strategy & Actuals]
+      summary: Compute plan-vs-actual variance on pre-loaded model.actuals
+      operationId: getActualsVariance
+      parameters:
+        - name: scenario
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ScenarioName"
+        - name: blendActuals
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Actuals variance report across overlapping plan months
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActualsVarianceReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/cap-table:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
+    get:
+      tags: [Evaluation]
+      summary: Evaluate founding, SAFE (pre/post-money), and priced-round cap table waterfall
+      operationId: getCapTable
+      parameters:
+        - name: initialOptionPoolPct
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+            maximum: 99
+            default: 10
+      responses:
+        "200":
+          description: Cap table ownership waterfall and cumulative founder dilution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapTableWaterfallResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/models/{id}/export/xlsx:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Model slug identifier
+    get:
+      tags: [Strategy & Actuals]
+      summary: Export styled 5-sheet live-formula Excel (.xlsx) financial workbook
+      operationId: exportModelXlsx
+      parameters:
+        - name: scenario
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ScenarioName"
+        - name: blendActuals
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Binary .xlsx Excel workbook
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/models/{id}/export/{format}:
     parameters:
       - name: id
@@ -885,6 +993,114 @@ components:
           type: number
         annualBillingSharePct:
           type: number
+        initialCash:
+          type: number
+        discountRatePct:
+          type: number
+        blendActuals:
+          type: boolean
+
+    FundraisingRound:
+      type: object
+      required: [id, name, month, amount, preMoneyValuation]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        month:
+          type: integer
+          minimum: 1
+        amount:
+          type: number
+          minimum: 0
+        preMoneyValuation:
+          type: number
+          minimum: 0
+        instrument:
+          type: string
+          enum: [priced, safe_post_money, safe_pre_money, equity, safe]
+        valuationCap:
+          type: number
+          minimum: 0
+        discountPct:
+          type: number
+          minimum: 0
+          maximum: 90
+        optionPoolRefreshPct:
+          type: number
+          minimum: 0
+          maximum: 50
+        optionPoolBasis:
+          type: string
+          enum: [pre_money, post_money]
+
+    CapTableStakeholderRow:
+      type: object
+      required: [stakeholder, category, ownershipPct, impliedValue]
+      properties:
+        stakeholder:
+          type: string
+        category:
+          type: string
+          enum: [founders, option_pool, safe_holders, investors]
+        ownershipPct:
+          type: number
+        impliedValue:
+          type: number
+
+    CapTableRoundSnapshot:
+      type: object
+      required: [roundId, name, month, instrument, amount, effectiveValuation, postMoneyValuation, foundersPct, optionPoolPct, safeHoldersPct, investorsPct, roundDilutionPct, cumulativeFounderDilutionPct]
+      properties:
+        roundId:
+          type: string
+        name:
+          type: string
+        month:
+          type: integer
+        instrument:
+          type: string
+          enum: [founding, priced, safe_post_money, safe_pre_money]
+        amount:
+          type: number
+        effectiveValuation:
+          type: number
+        postMoneyValuation:
+          type: number
+        foundersPct:
+          type: number
+        optionPoolPct:
+          type: number
+        safeHoldersPct:
+          type: number
+        investorsPct:
+          type: number
+        roundDilutionPct:
+          type: number
+        cumulativeFounderDilutionPct:
+          type: number
+
+    CapTableWaterfallResult:
+      type: object
+      required: [modelId, initialOptionPoolPct, snapshots, finalBreakdown, totalFounderDilutionPct, totalRaised]
+      properties:
+        modelId:
+          type: string
+        initialOptionPoolPct:
+          type: number
+        snapshots:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapTableRoundSnapshot"
+        finalBreakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapTableStakeholderRow"
+        totalFounderDilutionPct:
+          type: number
+        totalRaised:
+          type: number
 
     ErrorEnvelope:
       type: object
@@ -979,8 +1195,7 @@ components:
         fundraising:
           type: array
           items:
-            type: object
-            additionalProperties: true
+            $ref: "#/components/schemas/FundraisingRound"
         scenarios:
           type: object
           additionalProperties: true
@@ -1106,6 +1321,10 @@ components:
           type: number
         endingDeferredRevenue:
           type: number
+        actualsBlendedMonths:
+          type: integer
+        trailingMonthlyBurn:
+          type: number
 
     ModelLintReport:
       type: object
@@ -1148,6 +1367,8 @@ components:
           $ref: "#/components/schemas/ProjectionResult"
         lint:
           $ref: "#/components/schemas/ModelLintReport"
+        businessCase:
+          $ref: "#/components/schemas/BusinessCaseResult"
 
     ScenarioComparison:
       type: object
@@ -1160,9 +1381,28 @@ components:
         bull:
           $ref: "#/components/schemas/ProjectionResult"
 
+    MonthlyMonteCarloFanPoint:
+      type: object
+      required: [month, arrP10, arrP50, arrP90, cashP10, cashP50, cashP90]
+      properties:
+        month:
+          type: integer
+        arrP10:
+          type: number
+        arrP50:
+          type: number
+        arrP90:
+          type: number
+        cashP10:
+          type: number
+        cashP50:
+          type: number
+        cashP90:
+          type: number
+
     MonteCarloResult:
       type: object
-      required: [iterations, seed, scenario, endingArr, endingCash, ltvToCac, runwayMonths, cashOutProbabilityPct, breakEvenProbabilityPct]
+      required: [iterations, seed, scenario, endingArr, endingCash, ltvToCac, runwayMonths, cashOutProbabilityPct, breakEvenProbabilityPct, monthlyFan]
       properties:
         iterations:
           type: integer
@@ -1200,6 +1440,10 @@ components:
           items:
             type: object
             additionalProperties: true
+        monthlyFan:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthlyMonteCarloFanPoint"
 
     TornadoItem:
       type: object
