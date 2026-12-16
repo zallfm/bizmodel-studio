@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzePricing,
+  analyzeTierPricing,
+  analyzeVanWestendorp,
+} from '../../src/domain/index.js';
+import { createHealthySaasModel, createSampleSurvey } from './fixtures.js';
+
+describe('Pricing Engine & Van Westendorp PSM', () => {
+  it('analyzeTierPricing computes blended ARPA, price multiplier, and mix validation', () => {
+    const model = createHealthySaasModel();
+    const res = analyzeTierPricing(model.pricing.tiers, 1.0);
+    // 99*0.5 + 199*0.4 + 499*0.1 = 49.5 + 79.6 + 49.9 = 179.0
+    expect(res.blendedArpa).toBeCloseTo(179, 2);
+    expect(res.tierMixTotalPct).toBe(100);
+    expect(res.isMixValid).toBe(true);
+
+    const doubled = analyzeTierPricing(model.pricing.tiers, 2.0);
+    expect(doubled.blendedArpa).toBeCloseTo(358, 2);
+
+    const invalidMix = analyzeTierPricing(
+      [
+        { id: 'a', name: 'A', monthlyPrice: 100, customerMixPct: 40 },
+        { id: 'b', name: 'B', monthlyPrice: 200, customerMixPct: 40 },
+      ],
+      1,
+    );
+    expect(invalidMix.isMixValid).toBe(false);
+    expect(invalidMix.tierMixTotalPct).toBe(80);
+  });
+
+  it('analyzeVanWestendorp respects PMC <= OPP <= PME and PMC <= IPP <= PME invariants', () => {
+    const survey = createSampleSurvey();
+    const vw = analyzeVanWestendorp(survey);
+    expect(vw).not.toBeNull();
+    expect(vw!.sampleSize).toBe(survey.length);
+    expect(vw!.pmc).toBeLessThanOrEqual(vw!.opp);
+    expect(vw!.opp).toBeLessThanOrEqual(vw!.pme);
+    expect(vw!.pmc).toBeLessThanOrEqual(vw!.ipp);
+    expect(vw!.ipp).toBeLessThanOrEqual(vw!.pme);
+    expect(vw!.acceptableRange).toEqual([vw!.pmc, vw!.pme]);
+    expect(vw!.curvePoints.length).toBeGreaterThan(5);
+
+    expect(analyzeVanWestendorp([])).toBeNull();
+  });
+
+  it('analyzePricing classifies underpriced, optimal, and overpriced positions', () => {
+    const model = createHealthySaasModel();
+    expect(analyzePricing(model.pricing, 1.0).pricePositionStatus).toBe('optimal');
+    expect(analyzePricing(model.pricing, 0.1).pricePositionStatus).toBe('underpriced');
+    expect(analyzePricing(model.pricing, 3.0).pricePositionStatus).toBe('overpriced');
+  });
+});
