@@ -80,11 +80,21 @@ describe('v1.1 Excel Export, Cap Table, Rolling Reforecast & CLI Integration Tes
     const capTable = wb.getWorksheet('Cap_Table')!;
     const businessCase = wb.getWorksheet('Business_Case')!;
 
-    // Summary cross-sheet live formulas
+    // Summary cross-sheet & Unit Economics live formulas
     const summaryArrFormula = (summary.getCell('B5').value as ExcelJS.CellFormulaValue).formula;
     expect(summaryArrFormula).toBe("'36Mo_PnL'!D37");
     const summaryRevFormula = (summary.getCell('B8').value as ExcelJS.CellFormulaValue).formula;
     expect(summaryRevFormula).toBe("SUM('36Mo_PnL'!E2:E37)");
+    const summaryFormulas: string[] = [];
+    summary.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (cell.value && typeof cell.value === 'object' && 'formula' in cell.value) {
+          summaryFormulas.push((cell.value as ExcelJS.CellFormulaValue).formula);
+        }
+      });
+    });
+    expect(summaryFormulas.some((f) => f.includes('Cohorts!J'))).toBe(true); // Annualized NRR formula
+    expect(summaryFormulas.some((f) => f.includes("'36Mo_PnL'!C37/'36Mo_PnL'!B37"))).toBe(true); // Blended ARPA formula
 
     // 36Mo_PnL live formulas + Total row
     expect((pnl.getCell('D2').value as ExcelJS.CellFormulaValue).formula).toBe('C2*12');

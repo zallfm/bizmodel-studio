@@ -5,6 +5,17 @@ All notable changes to **bizmodel-studio** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-16
+
+### Fixed
+
+- **Institutional Financial & Pricing Formula Precision Audit**:
+  - **YC Post-Money SAFE Exact Math (`cap-table-engine.ts`)**: Discount rate (`discountPct`) now triggers exclusively upon priced-round conversion (`referencePreMoney > 0`), so unconverted Post-Money SAFEs hold exact `investment / valuationCap` ownership (e.g., `$2M / $16M = 12.50%`).
+  - **Van Westendorp Plateau Midpoint & Exact 4 Plotted Curves (`pricing-engine.ts`, `PricingWorkbench.tsx`)**: Computes geometric midpoint across flat zero-resistance plateaus (`OPP` centered between `$120` and `$205` -> `$162.50` / `$163`) and plots the exact intersection curves (`Too Cheap`, `Not Cheap`, `Not Expensive`, `Too Expensive`) with `PMC`, `OPP`, `IPP`, `PME`, and `ARPA` markers (`0` SVG overlaps).
+  - **Fully Loaded CAC, LTM Rule of 40 & 6M-Lagged Magic Number (`projection-engine.ts`, `types.ts`)**: Computes trailing 3-month Fully Loaded CAC (`Total S&M / New Customers`, preserving `paidCac` alongside `cac`) for institutional `LTV:CAC` and `CAC Payback`, aligns Rule of 40 EBITDA margin to trailing 12-month LTM revenue, and applies a complete 6-month lagged prior-quarter S&M denominator on Scale VP Magic Number.
+  - **Direction-Aware BML Target Attainment (`lean-accounting-engine.ts`)**: Computes `((actual - baseline) / (target - baseline)) * 100` so both higher-is-better and lower-is-better experiment metrics (e.g., `close_days: 9 -> 4`) score accurately.
+  - **Live Summary Unit-Economics Formulas (`excel-exporter.ts`)**: Upgrades `Summary` sheet `Blended ARPA`, `LTV : CAC Ratio`, `CAC Payback`, `Annualized NRR %`, and `Annualized GRR %` to live cross-sheet Excel formulas (`IF`, `COHORTS` power formulas).
+
 ## [1.2.0] - 2026-12-16
 
 ### Added

@@ -158,4 +158,59 @@ describe('Cap Table Waterfall Engine', () => {
     const final = res.snapshots[2]!;
     expect(final.investorsPct).toBeCloseTo(31.43, 1);
   });
+
+  it('enforces exact YC Post-Money SAFE cap math (discount triggers ONLY at priced conversion)', () => {
+    const model = createHealthySaasModel();
+    model.fundraising = [
+      {
+        id: 'safe-post-yc',
+        name: 'YC Post-Money SAFE',
+        month: 2,
+        amount: 2000000,
+        preMoneyValuation: 14000000,
+        instrument: 'safe_post_money',
+        valuationCap: 16000000,
+        discountPct: 20,
+      },
+      {
+        id: 'series-a-high',
+        name: 'Series A High Val',
+        month: 14,
+        amount: 8500000,
+        preMoneyValuation: 36000000, // Discounted val 36M*0.8 + 2M = 30.8M > 16M cap => Cap applies (12.50%)
+        instrument: 'priced',
+        optionPoolRefreshPct: 12,
+        optionPoolBasis: 'pre_money',
+      },
+    ];
+
+    const res = evaluateCapTable(model, 10);
+    assertOwnershipInvariant(res.snapshots);
+
+    const safeSnap = res.snapshots[1]!;
+    expect(safeSnap.safeHoldersPct).toBeCloseTo(12.5, 2); // Exact $2M / $16M
+    expect(safeSnap.foundersPct).toBeCloseTo(78.75, 2);
+    expect(safeSnap.optionPoolPct).toBeCloseTo(8.75, 2);
+
+    // Lower priced round where 20% discount beats the cap
+    const discModel = createHealthySaasModel();
+    discModel.fundraising = [
+      { ...model.fundraising[0]! },
+      {
+        id: 'series-a-low',
+        name: 'Series A Low Val',
+        month: 14,
+        amount: 2000000,
+        preMoneyValuation: 12000000, // 12M*0.8 + 2M = 11.6M < 16M cap => Discount applies (~17.24%)
+        instrument: 'priced',
+      },
+    ];
+    const discRes = evaluateCapTable(discModel, 10);
+    assertOwnershipInvariant(discRes.snapshots);
+    const highLeadFrac = 8500000 / 44500000;
+    const lowLeadFrac = 2000000 / 14000000;
+    const highSafeDiluted = res.snapshots[2]!.investorsPct - highLeadFrac * 100;
+    const lowSafeDiluted = discRes.snapshots[2]!.investorsPct - lowLeadFrac * 100;
+    expect(lowSafeDiluted).toBeGreaterThan(highSafeDiluted);
+  });
 });

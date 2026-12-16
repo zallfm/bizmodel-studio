@@ -62,4 +62,28 @@ describe('Lean Accounting & Innovation Accounting Engine', () => {
     expect(pivotRec.recommendedPivots).toContain('channel');
     expect(pivotRec.recommendedPivots).toContain('value-capture');
   });
+
+  it('computes direction-aware target attainment for both higher-is-better and lower-is-better metrics', () => {
+    const model = createHealthySaasModel();
+    model.leanAccounting.experiments = [
+      {
+        id: 'exp-lower',
+        assumptionId: 'lofa-1',
+        name: 'Close Automation',
+        hypothesis: 'Cuts close days from 9 to 4',
+        metricName: 'close_days',
+        baselineValue: 9,
+        targetValue: 4,
+        actualValue: 3.8, // Exceeded goal => ((3.8 - 9) / (4 - 9)) * 100 = 104%
+        sampleSize: 12,
+        status: 'validated',
+      },
+    ];
+    const res = evaluateLeanAccounting(model);
+    expect(res.experimentSummary.averageTargetAttainmentPct).toBeCloseTo(104.0, 2);
+
+    model.leanAccounting.experiments[0]!.actualValue = 8; // Only 1 day reduced out of 5 => 20%
+    const partialRes = evaluateLeanAccounting(model);
+    expect(partialRes.experimentSummary.averageTargetAttainmentPct).toBeCloseTo(20.0, 2);
+  });
 });

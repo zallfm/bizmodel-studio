@@ -103,4 +103,28 @@ describe('Projection Engine & Scenario Comparison', () => {
     const annualEqProj = evaluateModel(annualEqModel);
     expect(annualEqProj.metrics.blendedArpa).toBeLessThan(lowProj.metrics.blendedArpa);
   });
+
+  it('computes Fully Loaded CAC (> paidCac), LTM EBITDA Margin Rule of 40, and 6M-lagged Magic Number', () => {
+    const model = createHealthySaasModel();
+    const proj = evaluateModel(model);
+
+    expect(proj.metrics.paidCac).toBe(model.financials.cac);
+    expect(proj.metrics.cac).toBeGreaterThan(proj.metrics.paidCac);
+    expect(proj.metrics.ltvToCac).toBeCloseTo(proj.metrics.ltv / proj.metrics.cac, 1);
+
+    // Exact LTM Rule of 40 golden check
+    const m36 = proj.monthlyRows[35]!;
+    const m24 = proj.monthlyRows[23]!;
+    const yoyArrGrowthPct = ((m36.arr - m24.arr) / m24.arr) * 100;
+    const ltmRev = proj.monthlyRows.slice(-12).reduce((s, r) => s + r.revenue, 0);
+    const ltmEbitda = proj.monthlyRows.slice(-12).reduce((s, r) => s + r.ebitda, 0);
+    const expectedR40 = yoyArrGrowthPct + (ltmEbitda / ltmRev) * 100;
+    expect(proj.metrics.ruleOf40).toBeCloseTo(expectedR40, 1);
+
+    // Exact Scale VP Magic Number golden check: (M36.MRR - M33.MRR) * 12 / (M31+M32+M33 S&M)
+    const m33 = proj.monthlyRows[32]!;
+    const smPrevQuarter = proj.monthlyRows.slice(30, 33).reduce((s, r) => s + r.smOpex, 0);
+    const expectedMagic = ((m36.mrr - m33.mrr) * 12) / smPrevQuarter;
+    expect(proj.metrics.magicNumber).toBeCloseTo(expectedMagic, 2);
+  });
 });

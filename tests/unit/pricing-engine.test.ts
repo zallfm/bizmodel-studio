@@ -54,4 +54,17 @@ describe('Pricing Engine & Van Westendorp PSM', () => {
     expect(analyzePricing(model.pricing, 0.1).pricePositionStatus).toBe('underpriced');
     expect(analyzePricing(model.pricing, 3.0).pricePositionStatus).toBe('overpriced');
   });
+
+  it('computes geometric midpoint on Van Westendorp zero-resistance plateaus', () => {
+    const plateauSurvey = [
+      { respondentId: 'p1', tooCheap: 40, cheap: 70, expensive: 160, tooExpensive: 210 },
+      { respondentId: 'p2', tooCheap: 50, cheap: 80, expensive: 170, tooExpensive: 220 },
+      { respondentId: 'p3', tooCheap: 120, cheap: 130, expensive: 190, tooExpensive: 240 },
+    ];
+    const vw = analyzeVanWestendorp(plateauSurvey)!;
+    // Plateau where tooCheapPct == 0 and tooExpensivePct == 0 spans [120, 190] -> midpoint 155
+    expect(vw.opp).toBeCloseTo(155, 2);
+    expect(vw.pmc).toBeLessThanOrEqual(vw.opp);
+    expect(vw.opp).toBeLessThanOrEqual(vw.pme);
+  });
 });
