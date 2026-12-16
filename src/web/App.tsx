@@ -26,6 +26,7 @@ import type {
   TornadoDriverKey,
 } from '../domain/types.js';
 import { api, type ModelSummaryDto } from './api.js';
+import { clearModelCache } from './utils/view-cache.js';
 import {
   DriverRail,
   extractDriverValues,
@@ -287,6 +288,7 @@ export function App() {
     setError(null);
     try {
       const updated = await api.updateModel(nextModel.metadata.id, nextModel);
+      clearModelCache(updated.metadata.id);
       setModel(updated);
       const freshDrivers = extractDriverValues(updated);
       setDriverValues(freshDrivers);
@@ -338,6 +340,7 @@ export function App() {
   };
 
   const handleModelRefreshed = async (updated: BusinessModel) => {
+    clearModelCache(updated.metadata.id);
     setModel(updated);
     const freshDrivers = extractDriverValues(updated);
     setDriverValues(freshDrivers);
@@ -382,6 +385,7 @@ export function App() {
     setError(null);
     try {
       await api.deleteModel(model.metadata.id);
+      clearModelCache(model.metadata.id);
       const remaining = await api.listModels();
       setModels(remaining);
       const next = remaining.find((m) => m.id === 'b2b-saas-plg') ?? remaining[0];

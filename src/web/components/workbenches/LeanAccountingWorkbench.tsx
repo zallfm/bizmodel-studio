@@ -4,8 +4,21 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useState } from 'react';
-import { Compass, FlaskConical, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Compass,
+  FlaskConical,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   AssumptionCategory,
   BusinessModel,
@@ -19,6 +32,7 @@ import type {
   ValidationLevel,
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
+import { getCached, setCached } from '../../utils/view-cache.js';
 import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 export interface LeanAccountingWorkbenchProps {
@@ -79,23 +93,94 @@ const EXPERIMENT_STATUS_OPTIONS: SelectOption<ExperimentStatus>[] = [
   { value: 'invalidated', label: 'Invalidated', dotColor: 'var(--crimson)' },
 ];
 
+type LofaCategoryFilter = 'all' | AssumptionCategory;
+type LofaSortKey = 'risk-desc' | 'impact-desc' | 'validation-asc' | 'title-asc';
+type ExpStatusFilter = 'all' | ExperimentStatus;
+type ExpSortKey = 'status' | 'target-desc' | 'sample-desc' | 'name-asc';
+type CardPageSize = number | 'all';
+
+const LOFA_CATEGORY_FILTER_OPTIONS: SelectOption<LofaCategoryFilter>[] = [
+  { value: 'all', label: 'All Categories' },
+  { value: 'desirability', label: 'Desirability' },
+  { value: 'viability', label: 'Viability' },
+  { value: 'feasibility', label: 'Feasibility' },
+  { value: 'channel', label: 'Channel' },
+  { value: 'pricing', label: 'Pricing' },
+];
+
+const LOFA_SORT_OPTIONS: SelectOption<LofaSortKey>[] = [
+  { value: 'risk-desc', label: 'Risk Score ↓' },
+  { value: 'impact-desc', label: 'Impact ↓' },
+  { value: 'validation-asc', label: 'Validation ↑' },
+  { value: 'title-asc', label: 'Title A-Z' },
+];
+
+const EXP_STATUS_FILTER_OPTIONS: SelectOption<ExpStatusFilter>[] = [
+  { value: 'all', label: 'All Statuses' },
+  { value: 'planned', label: 'Planned', dotColor: 'var(--text-muted)' },
+  { value: 'running', label: 'Running', dotColor: 'var(--amber)' },
+  { value: 'validated', label: 'Validated', dotColor: 'var(--accent)' },
+  { value: 'invalidated', label: 'Invalidated', dotColor: 'var(--crimson)' },
+];
+
+const EXP_SORT_OPTIONS: SelectOption<ExpSortKey>[] = [
+  { value: 'status', label: 'Status' },
+  { value: 'target-desc', label: 'Target ↓' },
+  { value: 'sample-desc', label: 'Sample N ↓' },
+  { value: 'name-asc', label: 'Name A-Z' },
+];
+
+const CARD_PAGE_SIZE_OPTIONS: SelectOption<CardPageSize>[] = [
+  { value: 4, label: '4' },
+  { value: 8, label: '8' },
+  { value: 20, label: '20' },
+  { value: 'all', label: 'All' },
+];
+
+const STATUS_SORT_ORDER: Record<ExperimentStatus, number> = {
+  running: 0,
+  planned: 1,
+  validated: 2,
+  invalidated: 3,
+};
+
 export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWorkbenchProps) {
+  const cacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:lean`;
   const [draft, setDraft] = useState<LeanAccountingConfig>(model.leanAccounting);
-  const [report, setReport] = useState<LeanAccountingResult | null>(null);
+  const [report, setReport] = useState<LeanAccountingResult | null>(
+    () => getCached<LeanAccountingResult>(cacheKey) ?? null,
+  );
   const [saving, setSaving] = useState(false);
 
-  const [syncedKey, setSyncedKey] = useState(`${model.metadata.id}:${model.metadata.updatedAt}`);
-  const modelKey = `${model.metadata.id}:${model.metadata.updatedAt}`;
-  if (syncedKey !== modelKey) {
-    setSyncedKey(modelKey);
-    setDraft(model.leanAccounting);
-  }
+  // LOFA Register search / filter / sort / pagination state
+  const [lofaSearch, setLofaSearch] = useState('');
+  const [lofaCategory, setLofaCategory] = useState<LofaCategoryFilter>('all');
+  const [lofaSort, setLofaSort] = useState<LofaSortKey>('risk-desc');
+  const [lofaPageSize, setLofaPageSize] = useState<CardPageSize>(4);
+  const [lofaPage, setLofaPage] = useState(1);
+
+  // BML Experiment Log search / filter / sort / pagination state
+  const [expSearch, setExpSearch] = useState('');
+  const [expStatus, setExpStatus] = useState<ExpStatusFilter>('all');
+  const [expSort, setExpSort] = useState<ExpSortKey>('status');
+  const [expPageSize, setExpPageSize] = useState<CardPageSize>(4);
+  const [expPage, setExpPage] = useState(1);
 
   useEffect(() => {
+    setDraft(model.leanAccounting);
+  }, [model.metadata.id, model.metadata.updatedAt, model.leanAccounting]);
+
+  useEffect(() => {
+    const cached = getCached<LeanAccountingResult>(cacheKey);
+    if (cached) {
+      setReport(cached);
+      return;
+    }
     let cancelled = false;
     api
       .evaluateLeanAccounting(model.metadata.id)
       .then((res) => {
+        setCached(cacheKey, res);
         if (!cancelled) setReport(res);
       })
       .catch(() => {
@@ -104,7 +189,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
     return () => {
       cancelled = true;
     };
-  }, [model.metadata.id, model.metadata.updatedAt]);
+  }, [cacheKey, model.metadata.id]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -119,7 +204,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
   };
 
   const handleAddAssumption = () => {
-    const id = `lofa-${Date.now().toString(36).slice(-4)}`;
+    const id = `lofa-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(2, 5)}`;
     const next: LeapOfFaithAssumption = {
       id,
       title: 'New Leap-of-Faith Assumption',
@@ -133,26 +218,29 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
       recommendedPivotType: 'customer-segment',
     };
     setDraft((prev) => ({ ...prev, assumptions: [...prev.assumptions, next] }));
+    setLofaSearch('');
+    setLofaCategory('all');
+    setLofaPage(1);
   };
 
-  const handleUpdateAssumption = (idx: number, patch: Partial<LeapOfFaithAssumption>) => {
+  const handleUpdateAssumption = (id: string, patch: Partial<LeapOfFaithAssumption>) => {
     setDraft((prev) => ({
       ...prev,
-      assumptions: prev.assumptions.map((a, i) => (i === idx ? { ...a, ...patch } : a)),
+      assumptions: prev.assumptions.map((a) => (a.id === id ? { ...a, ...patch } : a)),
     }));
   };
 
-  const handleDeleteAssumption = (idx: number) => {
+  const handleDeleteAssumption = (id: string) => {
     setDraft((prev) => ({
       ...prev,
-      assumptions: prev.assumptions.filter((_, i) => i !== idx),
+      assumptions: prev.assumptions.filter((a) => a.id !== id),
     }));
   };
 
   const handleAddExperiment = () => {
     const defaultAssumptionId = draft.assumptions[0]?.id ?? 'lofa-1';
     const next: ExperimentRecord = {
-      id: `exp-${Date.now().toString(36).slice(-4)}`,
+      id: `exp-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(2, 5)}`,
       assumptionId: defaultAssumptionId,
       name: 'Concierge MVP Cohort Test',
       hypothesis: '[Concierge MVP] 15 design partners complete activation within 14 days',
@@ -163,23 +251,151 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
       status: 'planned',
     };
     setDraft((prev) => ({ ...prev, experiments: [...prev.experiments, next] }));
+    setExpSearch('');
+    setExpStatus('all');
+    setExpPage(1);
   };
 
-  const handleUpdateExperiment = (idx: number, patch: Partial<ExperimentRecord>) => {
+  const handleUpdateExperiment = (id: string, patch: Partial<ExperimentRecord>) => {
     setDraft((prev) => ({
       ...prev,
-      experiments: prev.experiments.map((ex, i) => (i === idx ? { ...ex, ...patch } : ex)),
+      experiments: prev.experiments.map((ex) => (ex.id === id ? { ...ex, ...patch } : ex)),
     }));
   };
 
-  const handleDeleteExperiment = (idx: number) => {
+  const handleDeleteExperiment = (id: string) => {
     setDraft((prev) => ({
       ...prev,
-      experiments: prev.experiments.filter((_, i) => i !== idx),
+      experiments: prev.experiments.filter((ex) => ex.id !== id),
     }));
   };
 
-  const scoredById = new Map(report?.scoredAssumptions.map((s) => [s.id, s]) ?? []);
+  const scoredById = useMemo(
+    () => new Map(report?.scoredAssumptions.map((s) => [s.id, s]) ?? []),
+    [report],
+  );
+
+  const assumptionTitleById = useMemo(
+    () => new Map(draft.assumptions.map((a) => [a.id, a.title])),
+    [draft.assumptions],
+  );
+
+  // Filtered & sorted LOFA assumptions
+  const filteredAssumptions = useMemo(() => {
+    const q = lofaSearch.trim().toLowerCase();
+    const filtered = draft.assumptions.filter((a) => {
+      if (lofaCategory !== 'all' && a.category !== lofaCategory) return false;
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.statement.toLowerCase().includes(q) ||
+        (a.pivotTrigger?.toLowerCase().includes(q) ?? false) ||
+        (a.linkedDriver?.toLowerCase().includes(q) ?? false) ||
+        a.category.toLowerCase().includes(q)
+      );
+    });
+
+    const getRisk = (a: LeapOfFaithAssumption) =>
+      scoredById.get(a.id)?.riskScore ?? a.impact * a.uncertainty * (6 - a.validationLevel);
+
+    return [...filtered].sort((a, b) => {
+      switch (lofaSort) {
+        case 'risk-desc':
+          return getRisk(b) - getRisk(a) || a.title.localeCompare(b.title);
+        case 'impact-desc':
+          return b.impact - a.impact || b.uncertainty - a.uncertainty || a.title.localeCompare(b.title);
+        case 'validation-asc':
+          return a.validationLevel - b.validationLevel || getRisk(b) - getRisk(a);
+        case 'title-asc':
+          return a.title.localeCompare(b.title);
+      }
+    });
+  }, [draft.assumptions, lofaCategory, lofaSearch, lofaSort, scoredById]);
+
+  const lofaTotalPages = useMemo(
+    () => (lofaPageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredAssumptions.length / lofaPageSize))),
+    [filteredAssumptions.length, lofaPageSize],
+  );
+  const safeLofaPage = Math.min(Math.max(1, lofaPage), lofaTotalPages);
+  useEffect(() => {
+    if (lofaPage !== safeLofaPage) setLofaPage(safeLofaPage);
+  }, [lofaPage, safeLofaPage]);
+
+  const { pagedAssumptions, lofaStart, lofaEnd } = useMemo(() => {
+    if (lofaPageSize === 'all') {
+      return {
+        pagedAssumptions: filteredAssumptions,
+        lofaStart: 0,
+        lofaEnd: filteredAssumptions.length,
+      };
+    }
+    const start = (safeLofaPage - 1) * lofaPageSize;
+    const end = Math.min(start + lofaPageSize, filteredAssumptions.length);
+    return {
+      pagedAssumptions: filteredAssumptions.slice(start, end),
+      lofaStart: start,
+      lofaEnd: end,
+    };
+  }, [filteredAssumptions, lofaPageSize, safeLofaPage]);
+
+  // Filtered & sorted BML experiments
+  const filteredExperiments = useMemo(() => {
+    const q = expSearch.trim().toLowerCase();
+    const filtered = draft.experiments.filter((ex) => {
+      if (expStatus !== 'all' && ex.status !== expStatus) return false;
+      if (!q) return true;
+      const linkedTitle = assumptionTitleById.get(ex.assumptionId) ?? '';
+      return (
+        ex.name.toLowerCase().includes(q) ||
+        ex.hypothesis.toLowerCase().includes(q) ||
+        ex.metricName.toLowerCase().includes(q) ||
+        (ex.learningNote?.toLowerCase().includes(q) ?? false) ||
+        linkedTitle.toLowerCase().includes(q)
+      );
+    });
+
+    return [...filtered].sort((a, b) => {
+      switch (expSort) {
+        case 'status':
+          return (
+            (STATUS_SORT_ORDER[a.status] ?? 99) - (STATUS_SORT_ORDER[b.status] ?? 99) ||
+            a.name.localeCompare(b.name)
+          );
+        case 'target-desc':
+          return b.targetValue - a.targetValue || a.name.localeCompare(b.name);
+        case 'sample-desc':
+          return b.sampleSize - a.sampleSize || a.name.localeCompare(b.name);
+        case 'name-asc':
+          return a.name.localeCompare(b.name);
+      }
+    });
+  }, [assumptionTitleById, draft.experiments, expSearch, expSort, expStatus]);
+
+  const expTotalPages = useMemo(
+    () => (expPageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredExperiments.length / expPageSize))),
+    [expPageSize, filteredExperiments.length],
+  );
+  const safeExpPage = Math.min(Math.max(1, expPage), expTotalPages);
+  useEffect(() => {
+    if (expPage !== safeExpPage) setExpPage(safeExpPage);
+  }, [expPage, safeExpPage]);
+
+  const { pagedExperiments, expStart, expEnd } = useMemo(() => {
+    if (expPageSize === 'all') {
+      return {
+        pagedExperiments: filteredExperiments,
+        expStart: 0,
+        expEnd: filteredExperiments.length,
+      };
+    }
+    const start = (safeExpPage - 1) * expPageSize;
+    const end = Math.min(start + expPageSize, filteredExperiments.length);
+    return {
+      pagedExperiments: filteredExperiments.slice(start, end),
+      expStart: start,
+      expEnd: end,
+    };
+  }, [expPageSize, filteredExperiments, safeExpPage]);
 
   const pivotRec = report?.pivotRecommendation;
   const verdictTone =
@@ -417,156 +633,335 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
           </div>
         </div>
 
+        {/* LOFA Search, Filter, Sort Toolbar */}
+        <div className="editorial-datatable-toolbar">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+            <div className="relative flex items-center min-w-[220px] max-w-sm flex-1 sm:flex-initial">
+              <Search
+                className="w-3.5 h-3.5 absolute left-2.5 pointer-events-none"
+                style={{ color: 'var(--text-faint)' }}
+              />
+              <input
+                type="text"
+                value={lofaSearch}
+                onChange={(e) => {
+                  setLofaSearch(e.target.value);
+                  setLofaPage(1);
+                }}
+                placeholder="Search assumptions, statements, or triggers..."
+                aria-label="Search assumptions, statements, or triggers"
+                className="editorial-input h-7 w-full pl-8 pr-7 text-xs"
+              />
+              {lofaSearch.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLofaSearch('');
+                    setLofaPage(1);
+                  }}
+                  aria-label="Clear assumption search"
+                  className="absolute right-1.5 p-0.5 rounded hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                Category
+              </span>
+              <EditorialSelect<LofaCategoryFilter>
+                ariaLabel="Filter assumptions by category"
+                value={lofaCategory}
+                options={LOFA_CATEGORY_FILTER_OPTIONS}
+                onChange={(val) => {
+                  setLofaCategory(val);
+                  setLofaPage(1);
+                }}
+                size="sm"
+                menuWidth="auto"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                Sort
+              </span>
+              <EditorialSelect<LofaSortKey>
+                ariaLabel="Sort assumptions"
+                value={lofaSort}
+                options={LOFA_SORT_OPTIONS}
+                onChange={(val) => {
+                  setLofaSort(val);
+                  setLofaPage(1);
+                }}
+                size="sm"
+                menuWidth="auto"
+              />
+            </div>
+          </div>
+        </div>
+
         <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-          {draft.assumptions.map((a, idx) => {
-            const scored = scoredById.get(a.id);
-            return (
-              <div key={a.id} className="p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-                    <input
-                      type="text"
-                      value={a.title}
-                      onChange={(e) => handleUpdateAssumption(idx, { title: e.target.value })}
-                      className="editorial-input h-7 text-xs font-semibold flex-1 min-w-[180px]"
-                    />
-                    <EditorialSelect
-                      ariaLabel={`Category for ${a.title}`}
-                      value={a.category}
-                      options={CATEGORY_OPTIONS}
-                      onChange={(category) => handleUpdateAssumption(idx, { category })}
-                      size="sm"
-                      className="w-36"
-                    />
-                    {scored?.tornadoRank && (
+          {draft.assumptions.length === 0 ? (
+            <div className="p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+              No leap-of-faith assumptions logged yet. Click &ldquo;Add Assumption&rdquo; to register your core risks.
+            </div>
+          ) : pagedAssumptions.length === 0 ? (
+            <div className="p-6 flex flex-col items-center justify-center gap-2.5 text-center">
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                No assumptions match the active search or category filter.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLofaSearch('');
+                  setLofaCategory('all');
+                  setLofaPage(1);
+                }}
+                className="editorial-btn h-7 px-2.5 text-xs"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Filters</span>
+              </button>
+            </div>
+          ) : (
+            pagedAssumptions.map((a) => {
+              const scored = scoredById.get(a.id);
+              return (
+                <div key={a.id} className="p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+                      <input
+                        type="text"
+                        value={a.title}
+                        onChange={(e) => handleUpdateAssumption(a.id, { title: e.target.value })}
+                        className="editorial-input h-7 text-xs font-semibold flex-1 min-w-[180px]"
+                      />
+                      <EditorialSelect
+                        ariaLabel={`Category for ${a.title}`}
+                        value={a.category}
+                        options={CATEGORY_OPTIONS}
+                        onChange={(category) => handleUpdateAssumption(a.id, { category })}
+                        size="sm"
+                        className="w-36"
+                      />
+                      {scored?.tornadoRank && (
+                        <span
+                          className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full"
+                          style={{ backgroundColor: 'var(--amber-soft)', color: 'var(--amber)' }}
+                        >
+                          Tornado #{scored.tornadoRank}
+                        </span>
+                      )}
                       <span
                         className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full"
-                        style={{ backgroundColor: 'var(--amber-soft)', color: 'var(--amber)' }}
-                      >
-                        Tornado #{scored.tornadoRank}
-                      </span>
-                    )}
-                    <span
-                      className="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full"
-                      style={{
-                        backgroundColor: (scored?.riskScore ?? 0) >= 36 ? 'var(--crimson-soft)' : 'var(--accent-soft)',
-                        color: (scored?.riskScore ?? 0) >= 36 ? 'var(--crimson)' : 'var(--accent)',
-                      }}
-                    >
-                      Risk {scored?.riskScore ?? a.impact * a.uncertainty * (6 - a.validationLevel)}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteAssumption(idx)}
-                    className="editorial-btn h-7 px-2 text-xs"
-                    style={{ color: 'var(--crimson)' }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <input
-                  type="text"
-                  value={a.statement}
-                  onChange={(e) => handleUpdateAssumption(idx, { statement: e.target.value })}
-                  placeholder="Assumption statement"
-                  className="editorial-input w-full h-7 text-xs"
-                />
-
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <label className="flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                    Impact
-                    <input
-                      type="number"
-                      step="1"
-                      min={1}
-                      max={5}
-                      value={a.impact}
-                      onChange={(e) => handleUpdateAssumption(idx, { impact: Math.min(5, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
-                      className="editorial-input font-mono-num w-12 h-7 text-center text-xs"
-                    />
-                  </label>
-
-                  <label className="flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                    Uncertainty
-                    <input
-                      type="number"
-                      step="1"
-                      min={1}
-                      max={5}
-                      value={a.uncertainty}
-                      onChange={(e) => handleUpdateAssumption(idx, { uncertainty: Math.min(5, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
-                      className="editorial-input font-mono-num w-12 h-7 text-center text-xs"
-                    />
-                  </label>
-
-                  {/* Validation Ladder Level 1-5 Buttons */}
-                  <div className="flex items-center gap-1">
-                    <span style={{ color: 'var(--text-muted)' }}>Validation:</span>
-                    {([1, 2, 3, 4, 5] as ValidationLevel[]).map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => handleUpdateAssumption(idx, { validationLevel: lvl })}
-                        className="h-6 w-6 rounded text-xs font-mono-num font-semibold border cursor-pointer"
                         style={{
-                          backgroundColor: a.validationLevel === lvl ? 'var(--accent)' : 'var(--bg-subtle)',
-                          color: a.validationLevel === lvl ? 'var(--accent-contrast)' : 'var(--text-muted)',
-                          borderColor: a.validationLevel === lvl ? 'var(--accent)' : 'var(--border)',
+                          backgroundColor: (scored?.riskScore ?? 0) >= 36 ? 'var(--crimson-soft)' : 'var(--accent-soft)',
+                          color: (scored?.riskScore ?? 0) >= 36 ? 'var(--crimson)' : 'var(--accent)',
                         }}
                       >
-                        L{lvl}
-                      </button>
-                    ))}
+                        Risk {scored?.riskScore ?? a.impact * a.uncertainty * (6 - a.validationLevel)}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAssumption(a.id)}
+                      className="editorial-btn h-7 px-2 text-xs"
+                      style={{ color: 'var(--crimson)' }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
-                  <EditorialSelect
-                    ariaLabel={`Linked Tornado Driver for ${a.title}`}
-                    value={a.linkedDriver ?? ''}
-                    options={TORNADO_DRIVER_OPTIONS}
-                    onChange={(val) =>
-                      handleUpdateAssumption(idx, {
-                        linkedDriver: val || undefined,
-                      })
-                    }
-                    size="sm"
-                    className="w-48"
-                    menuWidth={240}
-                  />
-
-                  <EditorialSelect
-                    ariaLabel={`Recommended Pivot Type for ${a.title}`}
-                    value={a.recommendedPivotType ?? ''}
-                    options={PIVOT_TYPE_OPTIONS}
-                    onChange={(val) =>
-                      handleUpdateAssumption(idx, {
-                        recommendedPivotType: (val as PivotType) || undefined,
-                      })
-                    }
-                    size="sm"
-                    className="w-44"
-                    menuWidth={210}
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-medium shrink-0" style={{ color: 'var(--text-muted)' }}>
-                    Pivot Trigger:
-                  </span>
                   <input
                     type="text"
-                    value={a.pivotTrigger ?? ''}
-                    onChange={(e) => handleUpdateAssumption(idx, { pivotTrigger: e.target.value })}
-                    placeholder="Pivot trigger threshold..."
-                    className="editorial-input h-8 text-xs flex-1"
+                    value={a.statement}
+                    onChange={(e) => handleUpdateAssumption(a.id, { statement: e.target.value })}
+                    placeholder="Assumption statement"
+                    className="editorial-input w-full h-7 text-xs"
                   />
+
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <label className="flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                      Impact
+                      <input
+                        type="number"
+                        step="1"
+                        min={1}
+                        max={5}
+                        value={a.impact}
+                        onChange={(e) => handleUpdateAssumption(a.id, { impact: Math.min(5, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+                        className="editorial-input font-mono-num w-12 h-7 text-center text-xs"
+                      />
+                    </label>
+
+                    <label className="flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                      Uncertainty
+                      <input
+                        type="number"
+                        step="1"
+                        min={1}
+                        max={5}
+                        value={a.uncertainty}
+                        onChange={(e) => handleUpdateAssumption(a.id, { uncertainty: Math.min(5, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+                        className="editorial-input font-mono-num w-12 h-7 text-center text-xs"
+                      />
+                    </label>
+
+                    {/* Validation Ladder Level 1-5 Buttons */}
+                    <div className="flex items-center gap-1">
+                      <span style={{ color: 'var(--text-muted)' }}>Validation:</span>
+                      {([1, 2, 3, 4, 5] as ValidationLevel[]).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => handleUpdateAssumption(a.id, { validationLevel: lvl })}
+                          className="h-6 w-6 rounded text-xs font-mono-num font-semibold border cursor-pointer"
+                          style={{
+                            backgroundColor: a.validationLevel === lvl ? 'var(--accent)' : 'var(--bg-subtle)',
+                            color: a.validationLevel === lvl ? 'var(--accent-contrast)' : 'var(--text-muted)',
+                            borderColor: a.validationLevel === lvl ? 'var(--accent)' : 'var(--border)',
+                          }}
+                        >
+                          L{lvl}
+                        </button>
+                      ))}
+                    </div>
+
+                    <EditorialSelect
+                      ariaLabel={`Linked Tornado Driver for ${a.title}`}
+                      value={a.linkedDriver ?? ''}
+                      options={TORNADO_DRIVER_OPTIONS}
+                      onChange={(val) =>
+                        handleUpdateAssumption(a.id, {
+                          linkedDriver: val || undefined,
+                        })
+                      }
+                      size="sm"
+                      className="w-48"
+                      menuWidth={240}
+                    />
+
+                    <EditorialSelect
+                      ariaLabel={`Recommended Pivot Type for ${a.title}`}
+                      value={a.recommendedPivotType ?? ''}
+                      options={PIVOT_TYPE_OPTIONS}
+                      onChange={(val) =>
+                        handleUpdateAssumption(a.id, {
+                          recommendedPivotType: (val as PivotType) || undefined,
+                        })
+                      }
+                      size="sm"
+                      className="w-44"
+                      menuWidth={210}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-medium shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      Pivot Trigger:
+                    </span>
+                    <input
+                      type="text"
+                      value={a.pivotTrigger ?? ''}
+                      onChange={(e) => handleUpdateAssumption(a.id, { pivotTrigger: e.target.value })}
+                      placeholder="Pivot trigger threshold..."
+                      className="editorial-input h-8 text-xs flex-1"
+                    />
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
+
+        {draft.assumptions.length > 0 && (
+          <div className="editorial-datatable-footer">
+            <div className="text-xs font-mono-num" style={{ color: 'var(--text-muted)' }}>
+              {filteredAssumptions.length === 0
+                ? 'Showing 0 of 0 assumptions'
+                : `Showing ${lofaStart + 1}–${lofaEnd} of ${filteredAssumptions.length} assumptions`}
+              {filteredAssumptions.length !== draft.assumptions.length && (
+                <span style={{ color: 'var(--text-faint)' }}>
+                  {` (filtered from ${draft.assumptions.length})`}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Rows
+                </span>
+                <EditorialSelect<CardPageSize>
+                  ariaLabel="Assumptions per page"
+                  value={lofaPageSize}
+                  options={CARD_PAGE_SIZE_OPTIONS}
+                  onChange={(nextSize) => {
+                    setLofaPageSize(nextSize);
+                    setLofaPage(1);
+                  }}
+                  size="sm"
+                  menuWidth={76}
+                  align="right"
+                />
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setLofaPage(1)}
+                  disabled={safeLofaPage <= 1}
+                  aria-label="First assumption page"
+                  title="First"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronsLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLofaPage((prev) => Math.max(1, prev - 1))}
+                  disabled={safeLofaPage <= 1}
+                  aria-label="Previous assumption page"
+                  title="Prev"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span
+                  className="px-2 text-xs font-mono-num whitespace-nowrap"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Page {safeLofaPage} / {lofaTotalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLofaPage((prev) => Math.min(lofaTotalPages, prev + 1))}
+                  disabled={safeLofaPage >= lofaTotalPages}
+                  aria-label="Next assumption page"
+                  title="Next"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLofaPage(lofaTotalPages)}
+                  disabled={safeLofaPage >= lofaTotalPages}
+                  aria-label="Last assumption page"
+                  title="Last"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 4. Build-Measure-Learn Experiments Full CRUD */}
@@ -603,20 +998,109 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
           </div>
         </div>
 
+        {/* Experiment Search, Filter, Sort Toolbar */}
+        <div className="editorial-datatable-toolbar">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+            <div className="relative flex items-center min-w-[220px] max-w-sm flex-1 sm:flex-initial">
+              <Search
+                className="w-3.5 h-3.5 absolute left-2.5 pointer-events-none"
+                style={{ color: 'var(--text-faint)' }}
+              />
+              <input
+                type="text"
+                value={expSearch}
+                onChange={(e) => {
+                  setExpSearch(e.target.value);
+                  setExpPage(1);
+                }}
+                placeholder="Search experiments, hypotheses, or metrics..."
+                aria-label="Search experiments, hypotheses, or metrics"
+                className="editorial-input h-7 w-full pl-8 pr-7 text-xs"
+              />
+              {expSearch.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpSearch('');
+                    setExpPage(1);
+                  }}
+                  aria-label="Clear experiment search"
+                  className="absolute right-1.5 p-0.5 rounded hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                Status
+              </span>
+              <EditorialSelect<ExpStatusFilter>
+                ariaLabel="Filter experiments by status"
+                value={expStatus}
+                options={EXP_STATUS_FILTER_OPTIONS}
+                onChange={(val) => {
+                  setExpStatus(val);
+                  setExpPage(1);
+                }}
+                size="sm"
+                menuWidth="auto"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                Sort
+              </span>
+              <EditorialSelect<ExpSortKey>
+                ariaLabel="Sort experiments"
+                value={expSort}
+                options={EXP_SORT_OPTIONS}
+                onChange={(val) => {
+                  setExpSort(val);
+                  setExpPage(1);
+                }}
+                size="sm"
+                menuWidth="auto"
+              />
+            </div>
+          </div>
+        </div>
+
         <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
           {draft.experiments.length === 0 ? (
             <div className="p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
               No experiments logged yet. Click &ldquo;Add Experiment&rdquo; to design a Build-Measure-Learn test.
             </div>
+          ) : pagedExperiments.length === 0 ? (
+            <div className="p-6 flex flex-col items-center justify-center gap-2.5 text-center">
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                No experiments match the active search or status filter.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setExpSearch('');
+                  setExpStatus('all');
+                  setExpPage(1);
+                }}
+                className="editorial-btn h-7 px-2.5 text-xs"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Filters</span>
+              </button>
+            </div>
           ) : (
-            draft.experiments.map((exp, idx) => (
+            pagedExperiments.map((exp) => (
               <div key={exp.id} className="p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     aria-label="Experiment Name"
                     value={exp.name}
-                    onChange={(e) => handleUpdateExperiment(idx, { name: e.target.value })}
+                    onChange={(e) => handleUpdateExperiment(exp.id, { name: e.target.value })}
                     placeholder="Experiment name..."
                     className="editorial-input flex-1 min-w-[200px] h-8 text-xs font-semibold"
                   />
@@ -629,7 +1113,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       badge: CATEGORY_LABELS[a.category],
                       badgeTone: 'neutral',
                     }))}
-                    onChange={(assumptionId) => handleUpdateExperiment(idx, { assumptionId })}
+                    onChange={(assumptionId) => handleUpdateExperiment(exp.id, { assumptionId })}
                     placeholder="Link LOFA..."
                     size="md"
                     className="w-64"
@@ -640,13 +1124,13 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                     ariaLabel="Experiment Status"
                     value={exp.status}
                     options={EXPERIMENT_STATUS_OPTIONS}
-                    onChange={(status) => handleUpdateExperiment(idx, { status })}
+                    onChange={(status) => handleUpdateExperiment(exp.id, { status })}
                     size="md"
                     className="w-32"
                   />
                   <button
                     type="button"
-                    onClick={() => handleDeleteExperiment(idx)}
+                    onClick={() => handleDeleteExperiment(exp.id)}
                     className="editorial-btn h-8 px-2 text-xs shrink-0"
                     style={{ color: 'var(--crimson)' }}
                     title="Delete experiment"
@@ -660,7 +1144,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                   type="text"
                   aria-label="MVP Hypothesis"
                   value={exp.hypothesis}
-                  onChange={(e) => handleUpdateExperiment(idx, { hypothesis: e.target.value })}
+                  onChange={(e) => handleUpdateExperiment(exp.id, { hypothesis: e.target.value })}
                   placeholder="[MVP Type] Falsifiable hypothesis..."
                   className="editorial-input w-full h-8 text-xs"
                 />
@@ -671,7 +1155,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                     <input
                       type="text"
                       value={exp.metricName}
-                      onChange={(e) => handleUpdateExperiment(idx, { metricName: e.target.value })}
+                      onChange={(e) => handleUpdateExperiment(exp.id, { metricName: e.target.value })}
                       className="editorial-input font-mono-num flex-1 min-w-[150px] h-8 text-xs"
                     />
                   </label>
@@ -681,7 +1165,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       type="number"
                       step="any"
                       value={exp.baselineValue}
-                      onChange={(e) => handleUpdateExperiment(idx, { baselineValue: Number(e.target.value) || 0 })}
+                      onChange={(e) => handleUpdateExperiment(exp.id, { baselineValue: Number(e.target.value) || 0 })}
                       className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
                   </label>
@@ -691,7 +1175,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       type="number"
                       step="any"
                       value={exp.targetValue}
-                      onChange={(e) => handleUpdateExperiment(idx, { targetValue: Number(e.target.value) || 0 })}
+                      onChange={(e) => handleUpdateExperiment(exp.id, { targetValue: Number(e.target.value) || 0 })}
                       className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
                   </label>
@@ -703,7 +1187,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       value={exp.actualValue ?? ''}
                       placeholder="—"
                       onChange={(e) =>
-                        handleUpdateExperiment(idx, {
+                        handleUpdateExperiment(exp.id, {
                           actualValue: e.target.value === '' ? undefined : Number(e.target.value),
                         })
                       }
@@ -716,7 +1200,7 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
                       type="number"
                       step="1"
                       value={exp.sampleSize}
-                      onChange={(e) => handleUpdateExperiment(idx, { sampleSize: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
+                      onChange={(e) => handleUpdateExperiment(exp.id, { sampleSize: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
                       className="editorial-input font-mono-num w-20 h-8 text-right text-xs"
                     />
                   </label>
@@ -725,6 +1209,90 @@ export function LeanAccountingWorkbench({ model, onSaveModel }: LeanAccountingWo
             ))
           )}
         </div>
+
+        {draft.experiments.length > 0 && (
+          <div className="editorial-datatable-footer">
+            <div className="text-xs font-mono-num" style={{ color: 'var(--text-muted)' }}>
+              {filteredExperiments.length === 0
+                ? 'Showing 0 of 0 experiments'
+                : `Showing ${expStart + 1}–${expEnd} of ${filteredExperiments.length} experiments`}
+              {filteredExperiments.length !== draft.experiments.length && (
+                <span style={{ color: 'var(--text-faint)' }}>
+                  {` (filtered from ${draft.experiments.length})`}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Rows
+                </span>
+                <EditorialSelect<CardPageSize>
+                  ariaLabel="Experiments per page"
+                  value={expPageSize}
+                  options={CARD_PAGE_SIZE_OPTIONS}
+                  onChange={(nextSize) => {
+                    setExpPageSize(nextSize);
+                    setExpPage(1);
+                  }}
+                  size="sm"
+                  menuWidth={76}
+                  align="right"
+                />
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setExpPage(1)}
+                  disabled={safeExpPage <= 1}
+                  aria-label="First experiment page"
+                  title="First"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronsLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpPage((prev) => Math.max(1, prev - 1))}
+                  disabled={safeExpPage <= 1}
+                  aria-label="Previous experiment page"
+                  title="Prev"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span
+                  className="px-2 text-xs font-mono-num whitespace-nowrap"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Page {safeExpPage} / {expTotalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setExpPage((prev) => Math.min(expTotalPages, prev + 1))}
+                  disabled={safeExpPage >= expTotalPages}
+                  aria-label="Next experiment page"
+                  title="Next"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpPage(expTotalPages)}
+                  disabled={safeExpPage >= expTotalPages}
+                  aria-label="Last experiment page"
+                  title="Last"
+                  className="editorial-btn h-7 w-7 p-0"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

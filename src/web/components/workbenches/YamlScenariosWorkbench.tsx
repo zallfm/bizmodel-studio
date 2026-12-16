@@ -3,7 +3,7 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -28,6 +28,12 @@ import {
   formatMultiple,
   formatPct,
 } from '../../utils/format.js';
+import { getCached, setCached } from '../../utils/view-cache.js';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableFilterGroup,
+} from '../ui/DataTable.js';
 
 export interface YamlScenariosWorkbenchProps {
   model: BusinessModel;
@@ -38,11 +44,240 @@ export interface YamlScenariosWorkbenchProps {
 
 type ExportFormatKey = 'memo' | 'html' | 'csv' | 'specforge' | 'mermaid';
 
+type ScenarioMetricCategory = 'Growth & Scale' | 'Unit Economics' | 'Cash & Runway';
+
+interface ScenarioMatrixRow {
+  id: string;
+  metric: string;
+  category: ScenarioMetricCategory;
+  bearDisplay: string;
+  baseDisplay: string;
+  bullDisplay: string;
+  bearSort: number;
+  baseSort: number;
+  bullSort: number;
+}
+
 function formatRunwayCell(p: ProjectionResult): string {
   if (p.cashOutMonth !== null) return `Cliff M${p.cashOutMonth}`;
   if (p.runwayMonths !== null) return `${p.runwayMonths} mo`;
   return 'Self-sustaining';
 }
+
+function getRunwaySortValue(p: ProjectionResult): number {
+  if (p.cashOutMonth !== null) return p.cashOutMonth;
+  if (p.runwayMonths !== null) return p.runwayMonths;
+  return p.horizonMonths + 100;
+}
+
+function buildScenarioMatrixRows(
+  comparison: ScenarioComparison,
+  cur: string,
+): ScenarioMatrixRow[] {
+  const { bear, base, bull } = comparison;
+  return [
+    {
+      id: 'ending-arr',
+      metric: 'Ending ARR',
+      category: 'Growth & Scale',
+      bearDisplay: formatMoney(bear.metrics.endingArr, cur),
+      baseDisplay: formatMoney(base.metrics.endingArr, cur),
+      bullDisplay: formatMoney(bull.metrics.endingArr, cur),
+      bearSort: bear.metrics.endingArr,
+      baseSort: base.metrics.endingArr,
+      bullSort: bull.metrics.endingArr,
+    },
+    {
+      id: 'ending-mrr',
+      metric: 'Ending MRR',
+      category: 'Growth & Scale',
+      bearDisplay: formatMoney(bear.metrics.endingMrr, cur),
+      baseDisplay: formatMoney(base.metrics.endingMrr, cur),
+      bullDisplay: formatMoney(bull.metrics.endingMrr, cur),
+      bearSort: bear.metrics.endingMrr,
+      baseSort: base.metrics.endingMrr,
+      bullSort: bull.metrics.endingMrr,
+    },
+    {
+      id: 'ending-customers',
+      metric: 'Ending Customers',
+      category: 'Growth & Scale',
+      bearDisplay: String(Math.round(bear.metrics.endingCustomers)),
+      baseDisplay: String(Math.round(base.metrics.endingCustomers)),
+      bullDisplay: String(Math.round(bull.metrics.endingCustomers)),
+      bearSort: Math.round(bear.metrics.endingCustomers),
+      baseSort: Math.round(base.metrics.endingCustomers),
+      bullSort: Math.round(bull.metrics.endingCustomers),
+    },
+    {
+      id: 'nrr-grr',
+      metric: 'Annualized NRR / GRR',
+      category: 'Growth & Scale',
+      bearDisplay: `${bear.metrics.nrrPct.toFixed(1)}% / ${bear.metrics.grrPct.toFixed(1)}%`,
+      baseDisplay: `${base.metrics.nrrPct.toFixed(1)}% / ${base.metrics.grrPct.toFixed(1)}%`,
+      bullDisplay: `${bull.metrics.nrrPct.toFixed(1)}% / ${bull.metrics.grrPct.toFixed(1)}%`,
+      bearSort: bear.metrics.nrrPct,
+      baseSort: base.metrics.nrrPct,
+      bullSort: bull.metrics.nrrPct,
+    },
+    {
+      id: 'gross-margin',
+      metric: 'Gross Margin %',
+      category: 'Unit Economics',
+      bearDisplay: formatPct(bear.metrics.grossMarginPct, 1),
+      baseDisplay: formatPct(base.metrics.grossMarginPct, 1),
+      bullDisplay: formatPct(bull.metrics.grossMarginPct, 1),
+      bearSort: bear.metrics.grossMarginPct,
+      baseSort: base.metrics.grossMarginPct,
+      bullSort: bull.metrics.grossMarginPct,
+    },
+    {
+      id: 'ltv-to-cac',
+      metric: 'LTV : CAC',
+      category: 'Unit Economics',
+      bearDisplay: formatMultiple(bear.metrics.ltvToCac, 'x', 2),
+      baseDisplay: formatMultiple(base.metrics.ltvToCac, 'x', 2),
+      bullDisplay: formatMultiple(bull.metrics.ltvToCac, 'x', 2),
+      bearSort: bear.metrics.ltvToCac,
+      baseSort: base.metrics.ltvToCac,
+      bullSort: bull.metrics.ltvToCac,
+    },
+    {
+      id: 'cac-payback',
+      metric: 'CAC Payback',
+      category: 'Unit Economics',
+      bearDisplay: `${bear.metrics.cacPaybackMonths.toFixed(1)} mo`,
+      baseDisplay: `${base.metrics.cacPaybackMonths.toFixed(1)} mo`,
+      bullDisplay: `${bull.metrics.cacPaybackMonths.toFixed(1)} mo`,
+      bearSort: bear.metrics.cacPaybackMonths,
+      baseSort: base.metrics.cacPaybackMonths,
+      bullSort: bull.metrics.cacPaybackMonths,
+    },
+    {
+      id: 'rule-of-40',
+      metric: 'Rule of 40',
+      category: 'Unit Economics',
+      bearDisplay: formatPct(bear.metrics.ruleOf40, 1),
+      baseDisplay: formatPct(base.metrics.ruleOf40, 1),
+      bullDisplay: formatPct(bull.metrics.ruleOf40, 1),
+      bearSort: bear.metrics.ruleOf40,
+      baseSort: base.metrics.ruleOf40,
+      bullSort: bull.metrics.ruleOf40,
+    },
+    {
+      id: 'burn-multiple',
+      metric: 'Burn Multiple',
+      category: 'Cash & Runway',
+      bearDisplay: formatMultiple(bear.metrics.burnMultiple, 'x', 2),
+      baseDisplay: formatMultiple(base.metrics.burnMultiple, 'x', 2),
+      bullDisplay: formatMultiple(bull.metrics.burnMultiple, 'x', 2),
+      bearSort: bear.metrics.burnMultiple,
+      baseSort: base.metrics.burnMultiple,
+      bullSort: bull.metrics.burnMultiple,
+    },
+    {
+      id: 'ending-cash',
+      metric: 'Ending Cash',
+      category: 'Cash & Runway',
+      bearDisplay: formatMoney(bear.endingCash, cur),
+      baseDisplay: formatMoney(base.endingCash, cur),
+      bullDisplay: formatMoney(bull.endingCash, cur),
+      bearSort: bear.endingCash,
+      baseSort: base.endingCash,
+      bullSort: bull.endingCash,
+    },
+    {
+      id: 'runway',
+      metric: 'Runway / Cash-Out',
+      category: 'Cash & Runway',
+      bearDisplay: formatRunwayCell(bear),
+      baseDisplay: formatRunwayCell(base),
+      bullDisplay: formatRunwayCell(bull),
+      bearSort: getRunwaySortValue(bear),
+      baseSort: getRunwaySortValue(base),
+      bullSort: getRunwaySortValue(bull),
+    },
+    {
+      id: 'break-even-month',
+      metric: 'Break-Even Month',
+      category: 'Cash & Runway',
+      bearDisplay: bear.breakEvenMonth ? `M${bear.breakEvenMonth}` : 'Beyond',
+      baseDisplay: base.breakEvenMonth ? `M${base.breakEvenMonth}` : 'Beyond',
+      bullDisplay: bull.breakEvenMonth ? `M${bull.breakEvenMonth}` : 'Beyond',
+      bearSort: bear.breakEvenMonth ?? bear.horizonMonths + 100,
+      baseSort: base.breakEvenMonth ?? base.horizonMonths + 100,
+      bullSort: bull.breakEvenMonth ?? bull.horizonMonths + 100,
+    },
+  ];
+}
+
+const SCENARIO_COLUMNS: DataTableColumn<ScenarioMatrixRow>[] = [
+  {
+    id: 'metric',
+    header: 'Metric',
+    sortable: true,
+    sortValue: (row) => row.metric,
+    searchValue: (row) => `${row.metric} ${row.category}`,
+    render: (row) => <span className="font-medium">{row.metric}</span>,
+  },
+  {
+    id: 'category',
+    header: 'Category',
+    sortable: true,
+    sortValue: (row) => row.category,
+    render: (row) => (
+      <span
+        className="text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap"
+        style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+      >
+        {row.category}
+      </span>
+    ),
+  },
+  {
+    id: 'bear',
+    header: 'Bear',
+    align: 'right',
+    sortable: true,
+    sortValue: (row) => row.bearSort,
+    cellClassName: 'font-mono-num',
+    render: (row) => <span style={{ color: 'var(--amber)' }}>{row.bearDisplay}</span>,
+  },
+  {
+    id: 'base',
+    header: 'Base',
+    align: 'right',
+    sortable: true,
+    sortValue: (row) => row.baseSort,
+    cellClassName: 'font-mono-num font-semibold',
+    render: (row) => row.baseDisplay,
+  },
+  {
+    id: 'bull',
+    header: 'Bull',
+    align: 'right',
+    sortable: true,
+    sortValue: (row) => row.bullSort,
+    cellClassName: 'font-mono-num',
+    render: (row) => <span style={{ color: 'var(--accent)' }}>{row.bullDisplay}</span>,
+  },
+];
+
+const SCENARIO_FILTER_GROUPS: DataTableFilterGroup<ScenarioMatrixRow>[] = [
+  {
+    id: 'category',
+    label: 'Category',
+    kind: 'pills',
+    defaultValue: 'all',
+    options: [
+      { value: 'all', label: 'All' },
+      { value: 'Growth & Scale', label: 'Growth & Scale' },
+      { value: 'Unit Economics', label: 'Unit Economics' },
+      { value: 'Cash & Runway', label: 'Cash & Runway' },
+    ],
+    predicate: (row, selected) => selected === 'all' || row.category === selected,
+  },
+];
 
 export function YamlScenariosWorkbench({
   model,
@@ -51,49 +286,91 @@ export function YamlScenariosWorkbench({
   onModelRefreshed,
 }: YamlScenariosWorkbenchProps) {
   const cur = model.metadata.currency;
-  const [yamlText, setYamlText] = useState('');
+  const yamlKey = `${model.metadata.id}:${model.metadata.updatedAt}:yaml`;
+  const scenariosKey = `${model.metadata.id}:${model.metadata.updatedAt}:scenarios`;
+  const getExportCacheKey = (fmt: ExportFormatKey, targetScenario: ScenarioName) =>
+    `${model.metadata.id}:${model.metadata.updatedAt}:${targetScenario}:export:${fmt}`;
+
+  const [yamlText, setYamlText] = useState(() => getCached<string>(yamlKey) ?? '');
   const [yamlError, setYamlError] = useState<string | null>(null);
   const [yamlSavedMsg, setYamlSavedMsg] = useState<string | null>(null);
   const [yamlSaving, setYamlSaving] = useState(false);
 
-  const [comparison, setComparison] = useState<ScenarioComparison | null>(null);
+  const [comparison, setComparison] = useState<ScenarioComparison | null>(
+    () => getCached<ScenarioComparison>(scenariosKey) ?? null,
+  );
 
   const [exportFormat, setExportFormat] = useState<ExportFormatKey>('memo');
-  const [exportFiles, setExportFiles] = useState<Record<string, string>>({});
-  const [activeExportFile, setActiveExportFile] = useState<string>('');
+  const [exportFiles, setExportFiles] = useState<Record<string, string>>(
+    () => getCached<Record<string, string>>(getExportCacheKey('memo', scenario)) ?? {},
+  );
+  const [activeExportFile, setActiveExportFile] = useState<string>(() => {
+    const cached = getCached<Record<string, string>>(getExportCacheKey('memo', scenario));
+    return cached ? Object.keys(cached)[0] ?? '' : '';
+  });
   const [exportLoading, setExportLoading] = useState(false);
   const [xlsxLoading, setXlsxLoading] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const loadYamlAndScenarios = () => {
-    api
-      .getModelYaml(model.metadata.id)
-      .then((res) => {
-        setYamlText(res.yaml);
-        setYamlError(null);
-      })
-      .catch((err) => {
-        setYamlError(err instanceof Error ? err.message : 'Failed to load model.yaml');
-      });
+  const loadYamlAndScenarios = (force = false) => {
+    const cachedYaml = !force ? getCached<string>(yamlKey) : undefined;
+    if (cachedYaml !== undefined) {
+      setYamlText(cachedYaml);
+      setYamlError(null);
+    } else {
+      api
+        .getModelYaml(model.metadata.id)
+        .then((res) => {
+          setCached(yamlKey, res.yaml);
+          setYamlText(res.yaml);
+          setYamlError(null);
+        })
+        .catch((err) => {
+          setYamlError(err instanceof Error ? err.message : 'Failed to load model.yaml');
+        });
+    }
 
-    api
-      .compareScenarios(model.metadata.id)
-      .then((res) => setComparison(res))
-      .catch(() => setComparison(null));
+    const cachedScenarios = !force ? getCached<ScenarioComparison>(scenariosKey) : undefined;
+    if (cachedScenarios !== undefined) {
+      setComparison(cachedScenarios);
+    } else {
+      api
+        .compareScenarios(model.metadata.id)
+        .then((res) => {
+          setCached(scenariosKey, res);
+          setComparison(res);
+        })
+        .catch(() => setComparison(null));
+    }
   };
 
   useEffect(() => {
-    loadYamlAndScenarios();
+    loadYamlAndScenarios(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.metadata.id, model.metadata.updatedAt]);
 
-  const loadExport = async (fmt: ExportFormatKey, targetScenario: ScenarioName = scenario) => {
+  const loadExport = async (
+    fmt: ExportFormatKey,
+    targetScenario: ScenarioName = scenario,
+    force = false,
+  ) => {
     setExportFormat(fmt);
+    const cacheKey = getExportCacheKey(fmt, targetScenario);
+    const cached = !force ? getCached<Record<string, string>>(cacheKey) : undefined;
+    if (cached !== undefined) {
+      setExportFiles(cached);
+      setActiveExportFile((prev) => (prev && cached[prev] !== undefined ? prev : Object.keys(cached)[0] ?? ''));
+      setExportError(null);
+      setExportLoading(false);
+      return;
+    }
+
     setExportLoading(true);
     setExportError(null);
     try {
       const res = await api.exportModel(model.metadata.id, fmt, targetScenario);
+      setCached(cacheKey, res.files);
       setExportFiles(res.files);
       const firstKey = Object.keys(res.files)[0] ?? '';
       setActiveExportFile(firstKey);
@@ -105,9 +382,14 @@ export function YamlScenariosWorkbench({
   };
 
   useEffect(() => {
-    loadExport(exportFormat, scenario).catch(() => undefined);
+    loadExport(exportFormat, scenario, false).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.metadata.id, model.metadata.updatedAt, scenario]);
+
+  const scenarioMatrixRows = useMemo(
+    () => (comparison ? buildScenarioMatrixRows(comparison, cur) : []),
+    [comparison, cur],
+  );
 
   const handleDownloadExcel = async () => {
     setXlsxLoading(true);
@@ -159,52 +441,22 @@ export function YamlScenariosWorkbench({
 
   return (
     <div className="space-y-4">
-      {/* 1. Bear vs Base vs Bull Side-by-Side Comparison */}
+      {/* 1. Bear vs Base vs Bull Side-by-Side Comparison DataTable */}
       {comparison && (
-        <section className="editorial-card overflow-hidden">
-          <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Bear vs. Base vs. Bull Scenario Matrix
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Side-by-side M{comparison.base.horizonMonths} outcomes across configured scenario multipliers
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="editorial-table">
-              <thead>
-                <tr>
-                  <th>Metric</th>
-                  <th className="text-right">Bear</th>
-                  <th className="text-right">Base</th>
-                  <th className="text-right">Bull</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ['Ending ARR', formatMoney(comparison.bear.metrics.endingArr, cur), formatMoney(comparison.base.metrics.endingArr, cur), formatMoney(comparison.bull.metrics.endingArr, cur)],
-                  ['Ending MRR', formatMoney(comparison.bear.metrics.endingMrr, cur), formatMoney(comparison.base.metrics.endingMrr, cur), formatMoney(comparison.bull.metrics.endingMrr, cur)],
-                  ['Ending Customers', Math.round(comparison.bear.metrics.endingCustomers), Math.round(comparison.base.metrics.endingCustomers), Math.round(comparison.bull.metrics.endingCustomers)],
-                  ['Gross Margin %', formatPct(comparison.bear.metrics.grossMarginPct, 1), formatPct(comparison.base.metrics.grossMarginPct, 1), formatPct(comparison.bull.metrics.grossMarginPct, 1)],
-                  ['LTV : CAC', formatMultiple(comparison.bear.metrics.ltvToCac, 'x', 2), formatMultiple(comparison.base.metrics.ltvToCac, 'x', 2), formatMultiple(comparison.bull.metrics.ltvToCac, 'x', 2)],
-                  ['CAC Payback', `${comparison.bear.metrics.cacPaybackMonths.toFixed(1)} mo`, `${comparison.base.metrics.cacPaybackMonths.toFixed(1)} mo`, `${comparison.bull.metrics.cacPaybackMonths.toFixed(1)} mo`],
-                  ['Annualized NRR / GRR', `${comparison.bear.metrics.nrrPct.toFixed(1)}% / ${comparison.bear.metrics.grrPct.toFixed(1)}%`, `${comparison.base.metrics.nrrPct.toFixed(1)}% / ${comparison.base.metrics.grrPct.toFixed(1)}%`, `${comparison.bull.metrics.nrrPct.toFixed(1)}% / ${comparison.bull.metrics.grrPct.toFixed(1)}%`],
-                  ['Rule of 40', formatPct(comparison.bear.metrics.ruleOf40, 1), formatPct(comparison.base.metrics.ruleOf40, 1), formatPct(comparison.bull.metrics.ruleOf40, 1)],
-                  ['Burn Multiple', formatMultiple(comparison.bear.metrics.burnMultiple, 'x', 2), formatMultiple(comparison.base.metrics.burnMultiple, 'x', 2), formatMultiple(comparison.bull.metrics.burnMultiple, 'x', 2)],
-                  ['Ending Cash', formatMoney(comparison.bear.endingCash, cur), formatMoney(comparison.base.endingCash, cur), formatMoney(comparison.bull.endingCash, cur)],
-                  ['Runway / Cash-Out', formatRunwayCell(comparison.bear), formatRunwayCell(comparison.base), formatRunwayCell(comparison.bull)],
-                  ['Break-Even Month', comparison.bear.breakEvenMonth ? `M${comparison.bear.breakEvenMonth}` : 'Beyond', comparison.base.breakEvenMonth ? `M${comparison.base.breakEvenMonth}` : 'Beyond', comparison.bull.breakEvenMonth ? `M${comparison.bull.breakEvenMonth}` : 'Beyond'],
-                ].map(([label, bearVal, baseVal, bullVal]) => (
-                  <tr key={String(label)}>
-                    <td className="font-medium">{label}</td>
-                    <td className="text-right font-mono-num" style={{ color: 'var(--amber)' }}>{bearVal}</td>
-                    <td className="text-right font-mono-num font-semibold">{baseVal}</td>
-                    <td className="text-right font-mono-num" style={{ color: 'var(--accent)' }}>{bullVal}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <section>
+          <DataTable<ScenarioMatrixRow>
+            rows={scenarioMatrixRows}
+            columns={SCENARIO_COLUMNS}
+            getRowId={(row) => row.id}
+            title="Bear vs. Base vs. Bull Scenario Matrix"
+            subtitle={`Side-by-side M${comparison.base.horizonMonths} outcomes across configured scenario multipliers`}
+            searchable
+            searchPlaceholder="Search metrics or categories..."
+            filterGroups={SCENARIO_FILTER_GROUPS}
+            pageSizeOptions={[6, 12, 'all']}
+            defaultPageSize={12}
+            exportCsvFilename={`${model.metadata.id}-scenarios.csv`}
+          />
         </section>
       )}
 
@@ -225,7 +477,7 @@ export function YamlScenariosWorkbench({
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={loadYamlAndScenarios} className="editorial-btn h-7 text-xs">
+              <button type="button" onClick={() => loadYamlAndScenarios(true)} className="editorial-btn h-7 text-xs">
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Reload</span>
               </button>

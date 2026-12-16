@@ -3,7 +3,7 @@
  * @author zallfm <16577717+zallfm@users.noreply.github.com>
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Play, Target } from 'lucide-react';
 import {
   Area,
@@ -33,6 +33,8 @@ import type {
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
 import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
+import { getCached, setCached } from '../../utils/view-cache.js';
+import { DataTable, type DataTableColumn } from '../ui/DataTable.js';
 import { EditorialSelect, type SelectOption } from '../ui/EditorialSelect.js';
 
 export interface RiskSimulationWorkbenchProps {
@@ -95,6 +97,17 @@ function formatMetricCell(value: number | null, metric: SensitivityTargetMetric,
   return `M${Math.round(value)}`;
 }
 
+function formatTornadoSwing(value: number, metric: SensitivityTargetMetric, cur: string): string {
+  if (!Number.isFinite(value)) return 'N/A';
+  if (metric === 'endingArr' || metric === 'endingCash') {
+    return formatCompactMoney(value, cur);
+  }
+  if (metric === 'ltvToCac') {
+    return `${value.toFixed(2)}x`;
+  }
+  return `${value.toFixed(1)} mo`;
+}
+
 function formatDriverValue(value: number, driver: TornadoDriverKey, cur: string): string {
   if (driver === 'priceMultiplier') return `${value.toFixed(2)}x`;
   if (driver === 'cac') return formatMoney(value, cur);
@@ -129,22 +142,33 @@ export function RiskSimulationWorkbench({
   // Monte Carlo state
   const [mcRuns, setMcRuns] = useState(1000);
   const [mcSeed, setMcSeed] = useState(42);
-  const [mcResult, setMcResult] = useState<MonteCarloResult | null>(null);
+  const mcCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:mc:${mcRuns}:${mcSeed}`;
+  const [mcResult, setMcResult] = useState<MonteCarloResult | null>(
+    () => getCached<MonteCarloResult>(mcCacheKey) ?? null,
+  );
   const [mcLoading, setMcLoading] = useState(false);
   const [fanMode, setFanMode] = useState<'arr' | 'cash'>('arr');
 
   // Tornado state
   const [tornadoMetric, setTornadoMetric] = useState<SensitivityTargetMetric>('endingArr');
   const [tornadoSwingPct, setTornadoSwingPct] = useState(20);
-  const [tornadoItems, setTornadoItems] = useState<TornadoItem[]>([]);
+  const tornadoCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:tornado:${tornadoMetric}:${tornadoSwingPct}`;
+  const [tornadoItems, setTornadoItems] = useState<TornadoItem[]>(
+    () => getCached<TornadoItem[]>(tornadoCacheKey) ?? [],
+  );
   const [tornadoLoading, setTornadoLoading] = useState(false);
+  const tornadoForceRef = useRef(false);
 
   // 2D Matrix state
   const [rowDriver, setRowDriver] = useState<TornadoDriverKey>('monthlyLogoChurnRatePct');
   const [colDriver, setColDriver] = useState<TornadoDriverKey>('priceMultiplier');
   const [matrixMetric, setMatrixMetric] = useState<SensitivityTargetMetric>('endingArr');
-  const [matrixResult, setMatrixResult] = useState<SensitivityMatrixResult | null>(null);
+  const matrixCacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:${scenario}:matrix:${rowDriver}:${colDriver}:${matrixMetric}`;
+  const [matrixResult, setMatrixResult] = useState<SensitivityMatrixResult | null>(
+    () => getCached<SensitivityMatrixResult>(matrixCacheKey) ?? null,
+  );
   const [matrixLoading, setMatrixLoading] = useState(false);
+  const matrixForceRef = useRef(false);
 
   // Goal-Seek state
   const [gsDriver, setGsDriver] = useState<TornadoDriverKey>('priceMultiplier');
@@ -158,18 +182,20 @@ export function RiskSimulationWorkbench({
   const [gsApplied, setGsApplied] = useState(false);
 
   // Smart Goal-Seek Target Sync on model or metric change (never clobbers manual typing)
-  const [syncedGoalKey, setSyncedGoalKey] = useState<string>(
+  const lastGoalKeyRef = useRef<string>(
     projection.modelId === model.metadata.id ? `${model.metadata.id}:endingArr` : '',
   );
-  const targetGoalKey =
-    projection.modelId === model.metadata.id ? `${model.metadata.id}:${gsMetric}` : '';
-  if (targetGoalKey && syncedGoalKey !== targetGoalKey) {
-    setSyncedGoalKey(targetGoalKey);
-    setGsTargetValue(computeDefaultGoalSeekTarget(gsMetric, projection));
-    setGsResult(null);
-    setGsError(null);
-    setGsApplied(false);
-  }
+  useEffect(() => {
+    if (projection.modelId !== model.metadata.id) return;
+    const targetGoalKey = `${model.metadata.id}:${gsMetric}`;
+    if (lastGoalKeyRef.current !== targetGoalKey) {
+      lastGoalKeyRef.current = targetGoalKey;
+      setGsTargetValue(computeDefaultGoalSeekTarget(gsMetric, projection));
+      setGsResult(null);
+      setGsError(null);
+      setGsApplied(false);
+    }
+  }, [model.metadata.id, gsMetric, projection]);
 
   const runMc = async () => {
     setMcLoading(true);
@@ -179,6 +205,7 @@ export function RiskSimulationWorkbench({
         seed: mcSeed,
         scenario,
       });
+      setCached(mcCacheKey, res);
       setMcResult(res);
     } finally {
       setMcLoading(false);
@@ -193,6 +220,7 @@ export function RiskSimulationWorkbench({
         targetMetric: tornadoMetric,
         scenario,
       });
+      setCached(tornadoCacheKey, res.items);
       setTornadoItems(res.items);
     } finally {
       setTornadoLoading(false);
@@ -209,19 +237,26 @@ export function RiskSimulationWorkbench({
         steps: 5,
         scenario,
       });
+      setCached(matrixCacheKey, res);
       setMatrixResult(res);
     } finally {
       setMatrixLoading(false);
     }
   };
 
-  // Auto-run Monte Carlo on model or scenario change
+  // Auto-run Monte Carlo on model or scenario change (use cache when available)
   useEffect(() => {
+    const cached = getCached<MonteCarloResult>(mcCacheKey);
+    if (cached) {
+      setMcResult(cached);
+      return;
+    }
     let cancelled = false;
     setMcLoading(true);
     api
       .simulateMonteCarlo(model.metadata.id, { iterations: mcRuns, seed: mcSeed, scenario })
       .then((mc) => {
+        setCached(mcCacheKey, mc);
         if (!cancelled) setMcResult(mc);
       })
       .finally(() => {
@@ -235,6 +270,13 @@ export function RiskSimulationWorkbench({
 
   // Auto-rerun Tornado whenever model, scenario, or target metric changes
   useEffect(() => {
+    const force = tornadoForceRef.current;
+    tornadoForceRef.current = false;
+    const cached = getCached<TornadoItem[]>(tornadoCacheKey);
+    if (cached) {
+      setTornadoItems(cached);
+      if (!force) return;
+    }
     let cancelled = false;
     setTornadoLoading(true);
     api
@@ -244,6 +286,7 @@ export function RiskSimulationWorkbench({
         scenario,
       })
       .then((tor) => {
+        setCached(tornadoCacheKey, tor.items);
         if (!cancelled) setTornadoItems(tor.items);
       })
       .finally(() => {
@@ -257,6 +300,13 @@ export function RiskSimulationWorkbench({
 
   // Auto-rerun 2D Matrix whenever model, scenario, drivers, or target metric changes
   useEffect(() => {
+    const force = matrixForceRef.current;
+    matrixForceRef.current = false;
+    const cached = getCached<SensitivityMatrixResult>(matrixCacheKey);
+    if (cached) {
+      setMatrixResult(cached);
+      if (!force) return;
+    }
     let cancelled = false;
     setMatrixLoading(true);
     api
@@ -268,6 +318,7 @@ export function RiskSimulationWorkbench({
         scenario,
       })
       .then((mat) => {
+        setCached(matrixCacheKey, mat);
         if (!cancelled) setMatrixResult(mat);
       })
       .finally(() => {
@@ -276,6 +327,7 @@ export function RiskSimulationWorkbench({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.metadata.id, model.metadata.updatedAt, scenario, rowDriver, colDriver, matrixMetric]);
 
   const handleGoalSeek = async () => {
@@ -349,6 +401,73 @@ export function RiskSimulationWorkbench({
     if (ratio >= 0.33) return { backgroundColor: 'var(--amber-soft)', color: 'var(--amber)' };
     return { backgroundColor: 'var(--crimson-soft)', color: 'var(--crimson)' };
   };
+
+  const tornadoColumns = useMemo<DataTableColumn<TornadoItem>[]>(
+    () => [
+      {
+        id: 'label',
+        header: 'Driver',
+        sortable: true,
+        sortValue: (row) => row.label,
+        searchValue: (row) => `${row.label} ${row.driver} ${CONCISE_DRIVER_LABELS[row.driver] ?? ''}`,
+        render: (row) => <span className="font-medium">{row.label}</span>,
+      },
+      {
+        id: 'baseDriverValue',
+        header: 'Base Driver',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.baseDriverValue,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatDriverValue(row.baseDriverValue, row.driver, cur),
+      },
+      {
+        id: 'lowOutput',
+        header: `Low (-${tornadoSwingPct}%)`,
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.lowOutput,
+        cellClassName: 'font-mono-num',
+        render: (row) => (
+          <span style={{ color: 'var(--crimson)' }}>
+            {formatMetricCell(row.lowOutput, tornadoMetric, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'baseOutput',
+        header: 'Base Output',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.baseOutput,
+        cellClassName: 'font-mono-num font-semibold',
+        render: (row) => formatMetricCell(row.baseOutput, tornadoMetric, cur),
+      },
+      {
+        id: 'highOutput',
+        header: `High (+${tornadoSwingPct}%)`,
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.highOutput,
+        cellClassName: 'font-mono-num',
+        render: (row) => (
+          <span style={{ color: 'var(--accent)' }}>
+            {formatMetricCell(row.highOutput, tornadoMetric, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'absSwing',
+        header: 'Abs Swing',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.absSwing,
+        cellClassName: 'font-mono-num font-semibold',
+        render: (row) => formatTornadoSwing(row.absSwing, tornadoMetric, cur),
+      },
+    ],
+    [cur, tornadoMetric, tornadoSwingPct],
+  );
 
   return (
     <div className="space-y-4">
@@ -490,7 +609,7 @@ export function RiskSimulationWorkbench({
                   </div>
                 </div>
                 <div className="h-[240px] overflow-visible">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <AreaChart data={monthlyFanData} margin={{ top: 22, right: 16, left: 4, bottom: 4 }}>
                       <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                       <XAxis
@@ -525,6 +644,7 @@ export function RiskSimulationWorkbench({
                         fillOpacity={0.16}
                         strokeWidth={1.8}
                         strokeDasharray="3 3"
+                        isAnimationActive={false}
                       />
                       <Area
                         type="monotone"
@@ -534,6 +654,7 @@ export function RiskSimulationWorkbench({
                         fill="#0F5132"
                         fillOpacity={0.22}
                         strokeWidth={2.4}
+                        isAnimationActive={false}
                       />
                       <Area
                         type="monotone"
@@ -544,6 +665,7 @@ export function RiskSimulationWorkbench({
                         fillOpacity={0.08}
                         strokeWidth={1.8}
                         strokeDasharray="3 3"
+                        isAnimationActive={false}
                       />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -556,7 +678,7 @@ export function RiskSimulationWorkbench({
                   Ending ARR Frequency Distribution
                 </h3>
                 <div className="h-[240px]">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <BarChart
                       data={(mcResult.arrHistogram ?? []).map((b) => ({
                         bucket: `${formatCompactMoney(b.start, cur)}`,
@@ -583,7 +705,7 @@ export function RiskSimulationWorkbench({
                         }}
                         formatter={(v: number) => [`${v.toFixed(1)}%`, 'Probability']}
                       />
-                      <Bar dataKey="frequencyPct" name="Frequency %" fill="#0F5132" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="frequencyPct" name="Frequency %" fill="#0F5132" radius={[3, 3, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -611,7 +733,10 @@ export function RiskSimulationWorkbench({
                 ariaLabel="Tornado Target Metric"
                 value={tornadoMetric}
                 options={METRIC_SELECT_OPTIONS}
-                onChange={setTornadoMetric}
+                onChange={(nextMetric) => {
+                  tornadoForceRef.current = true;
+                  setTornadoMetric(nextMetric);
+                }}
                 size="sm"
                 className="w-36"
               />
@@ -632,7 +757,7 @@ export function RiskSimulationWorkbench({
           </div>
 
           <div className="h-[290px]">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={tornadoChartData} layout="vertical" margin={{ top: 4, right: 16, left: 10, bottom: 4 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" horizontal={false} />
                 <XAxis
@@ -665,12 +790,12 @@ export function RiskSimulationWorkbench({
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine x={0} stroke="var(--border-strong)" />
-                <Bar dataKey="lowDelta" name={`-${tornadoSwingPct}% Driver`}>
+                <Bar dataKey="lowDelta" name={`-${tornadoSwingPct}% Driver`} isAnimationActive={false}>
                   {tornadoChartData.map((_, i) => (
                     <Cell key={`low-${i}`} fill="#B91C1C" />
                   ))}
                 </Bar>
-                <Bar dataKey="highDelta" name={`+${tornadoSwingPct}% Driver`}>
+                <Bar dataKey="highDelta" name={`+${tornadoSwingPct}% Driver`} isAnimationActive={false}>
                   {tornadoChartData.map((_, i) => (
                     <Cell key={`high-${i}`} fill="#0F5132" />
                   ))}
@@ -703,7 +828,10 @@ export function RiskSimulationWorkbench({
                 ariaLabel="Row Driver"
                 value={rowDriver}
                 options={SHORT_DRIVER_SELECT_OPTIONS}
-                onChange={setRowDriver}
+                onChange={(nextDriver) => {
+                  matrixForceRef.current = true;
+                  setRowDriver(nextDriver);
+                }}
                 size="md"
                 className="w-full"
               />
@@ -714,7 +842,10 @@ export function RiskSimulationWorkbench({
                 ariaLabel="Column Driver"
                 value={colDriver}
                 options={SHORT_DRIVER_SELECT_OPTIONS}
-                onChange={setColDriver}
+                onChange={(nextDriver) => {
+                  matrixForceRef.current = true;
+                  setColDriver(nextDriver);
+                }}
                 size="md"
                 className="w-full"
               />
@@ -725,7 +856,10 @@ export function RiskSimulationWorkbench({
                 ariaLabel="Matrix Target Metric"
                 value={matrixMetric}
                 options={METRIC_SELECT_OPTIONS}
-                onChange={setMatrixMetric}
+                onChange={(nextMetric) => {
+                  matrixForceRef.current = true;
+                  setMatrixMetric(nextMetric);
+                }}
                 size="md"
                 className="w-full"
               />
@@ -767,6 +901,25 @@ export function RiskSimulationWorkbench({
             </div>
           )}
         </div>
+      </section>
+
+      {/* 2b. 7-Driver Tornado Sensitivity DataTable */}
+      <section>
+        <DataTable<TornadoItem>
+          rows={tornadoItems}
+          columns={tornadoColumns}
+          getRowId={(item) => item.driver}
+          title="7-Driver Tornado Sensitivity Table"
+          subtitle={`Ranked driver impact on ${METRIC_OPTIONS.find((m) => m.key === tornadoMetric)?.label ?? tornadoMetric} (±${tornadoSwingPct}% swing)`}
+          searchable
+          searchPlaceholder="Search drivers..."
+          defaultSortCol="absSwing"
+          defaultSortDir="desc"
+          pageSizeOptions={[5, 7, 'all']}
+          defaultPageSize={7}
+          exportCsvFilename={`${model.metadata.id}-tornado.csv`}
+          compact
+        />
       </section>
 
       {/* 3. Goal-Seek Interactive Solver */}

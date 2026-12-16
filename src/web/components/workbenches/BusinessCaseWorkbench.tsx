@@ -20,10 +20,14 @@ import {
 import type {
   BusinessCaseConfig,
   BusinessCaseResult,
+  BusinessCaseScenarioSummary,
+  BusinessCaseYearlyFlow,
   BusinessModel,
 } from '../../../domain/types.js';
 import { api } from '../../api.js';
 import { formatCompactMoney, formatMoney, formatPct } from '../../utils/format.js';
+import { getCached, setCached } from '../../utils/view-cache.js';
+import { DataTable, type DataTableColumn } from '../ui/DataTable.js';
 
 export interface BusinessCaseWorkbenchProps {
   model: BusinessModel;
@@ -55,22 +59,29 @@ export function BusinessCaseWorkbench({
   onSaveModel,
 }: BusinessCaseWorkbenchProps) {
   const cur = model.metadata.currency;
+  const cacheKey = `${model.metadata.id}:${model.metadata.updatedAt}:businessCase`;
   const [draft, setDraft] = useState<BusinessCaseConfig>(model.businessCase);
-  const [fetchedResult, setFetchedResult] = useState<BusinessCaseResult | null>(null);
+  const [fetchedResult, setFetchedResult] = useState<BusinessCaseResult | null>(
+    () => getCached<BusinessCaseResult>(cacheKey) ?? null,
+  );
   const [saving, setSaving] = useState(false);
-
-  const [syncedKey, setSyncedKey] = useState(`${model.metadata.id}:${model.metadata.updatedAt}`);
-  const modelKey = `${model.metadata.id}:${model.metadata.updatedAt}`;
-  if (syncedKey !== modelKey) {
-    setSyncedKey(modelKey);
-    setDraft(model.businessCase);
-  }
+  const [tableMode, setTableMode] = useState<'sensitivity' | 'yearly'>('sensitivity');
 
   useEffect(() => {
+    setDraft(model.businessCase);
+  }, [model.metadata.id, model.metadata.updatedAt, model.businessCase]);
+
+  useEffect(() => {
+    const cached = getCached<BusinessCaseResult>(cacheKey);
+    if (cached) {
+      setFetchedResult(cached);
+      return;
+    }
     let cancelled = false;
     api
       .evaluateBusinessCase(model.metadata.id)
       .then((res) => {
+        setCached(cacheKey, res);
         if (!cancelled) setFetchedResult(res);
       })
       .catch(() => {
@@ -79,7 +90,7 @@ export function BusinessCaseWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [model.metadata.id, model.metadata.updatedAt]);
+  }, [cacheKey, model.metadata.id]);
 
   const result = liveBusinessCase ?? fetchedResult;
   const isDirty = useMemo(() => isBusinessCaseDirty(draft, model.businessCase), [draft, model.businessCase]);
@@ -122,6 +133,197 @@ export function BusinessCaseWorkbench({
       netFlow: f.netFlow,
       cumulativeDiscountedFlow: f.cumulativeDiscountedFlow,
     })) ?? [];
+
+  const sensitivityColumns = useMemo<DataTableColumn<BusinessCaseScenarioSummary>[]>(
+    () => [
+      {
+        id: 'scenario',
+        header: 'Scenario',
+        sortable: true,
+        sortValue: (row) => row.scenario,
+        searchValue: (row) => row.scenario,
+        render: (row) => <span className="font-semibold uppercase">{row.scenario}</span>,
+      },
+      {
+        id: 'npv',
+        header: `NPV (${cur})`,
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.npv,
+        cellClassName: 'font-mono-num font-semibold',
+        render: (row) => (
+          <span style={{ color: row.npv >= 0 ? 'var(--accent)' : 'var(--crimson)' }}>
+            {formatMoney(row.npv, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'irrPct',
+        header: 'IRR %',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.irrPct,
+        cellClassName: 'font-mono-num',
+        render: (row) => (row.irrPct !== null ? formatPct(row.irrPct, 1) : 'N/A'),
+      },
+      {
+        id: 'simplePaybackYears',
+        header: 'Simple Payback',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.simplePaybackYears,
+        cellClassName: 'font-mono-num',
+        render: (row) =>
+          row.simplePaybackYears !== null ? `${row.simplePaybackYears.toFixed(2)} yrs` : 'N/A',
+      },
+      {
+        id: 'discountedPaybackYears',
+        header: 'Discounted Payback',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.discountedPaybackYears,
+        cellClassName: 'font-mono-num',
+        render: (row) =>
+          row.discountedPaybackYears !== null
+            ? `${row.discountedPaybackYears.toFixed(2)} yrs`
+            : 'N/A',
+      },
+      {
+        id: 'profitabilityIndex',
+        header: 'PI',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.profitabilityIndex,
+        cellClassName: 'font-mono-num',
+        render: (row) => `${row.profitabilityIndex.toFixed(2)}x`,
+      },
+      {
+        id: 'roiPct',
+        header: 'ROI %',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.roiPct,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatPct(row.roiPct, 1),
+      },
+      {
+        id: 'totalNetBenefit',
+        header: 'Total Net Benefit',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.totalNetBenefit,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatMoney(row.totalNetBenefit, cur),
+      },
+    ],
+    [cur],
+  );
+
+  const yearlyColumns = useMemo<DataTableColumn<BusinessCaseYearlyFlow>[]>(
+    () => [
+      {
+        id: 'year',
+        header: 'Year',
+        sortable: true,
+        sortValue: (row) => row.year,
+        searchValue: (row) => `Year ${row.year} Y${row.year}`,
+        cellClassName: 'font-mono-num font-semibold',
+        render: (row) => `Year ${row.year}`,
+      },
+      {
+        id: 'benefit',
+        header: `Benefit (${cur})`,
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.benefit,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatMoney(row.benefit, cur),
+      },
+      {
+        id: 'cost',
+        header: `Cost (${cur})`,
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.cost,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatMoney(row.cost, cur),
+      },
+      {
+        id: 'netFlow',
+        header: 'Net Cash Flow',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.netFlow,
+        cellClassName: 'font-mono-num font-semibold',
+        render: (row) => (
+          <span style={{ color: row.netFlow >= 0 ? 'var(--accent)' : 'var(--crimson)' }}>
+            {formatMoney(row.netFlow, cur)}
+          </span>
+        ),
+      },
+      {
+        id: 'cumulativeFlow',
+        header: 'Cumulative CF',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.cumulativeFlow,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatMoney(row.cumulativeFlow, cur),
+      },
+      {
+        id: 'discountedFlow',
+        header: 'Discounted CF',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.discountedFlow,
+        cellClassName: 'font-mono-num',
+        render: (row) => formatMoney(row.discountedFlow, cur),
+      },
+      {
+        id: 'cumulativeDiscountedFlow',
+        header: 'Cumulative DCF',
+        align: 'right',
+        sortable: true,
+        sortValue: (row) => row.cumulativeDiscountedFlow,
+        cellClassName: 'font-mono-num font-semibold',
+        render: (row) => (
+          <span
+            style={{
+              color: row.cumulativeDiscountedFlow >= 0 ? 'var(--accent)' : 'var(--crimson)',
+            }}
+          >
+            {formatMoney(row.cumulativeDiscountedFlow, cur)}
+          </span>
+        ),
+      },
+    ],
+    [cur],
+  );
+
+  const tableModeToggle = (
+    <div role="group" aria-label="Business Case Table View" className="flex items-center gap-1">
+      <button
+        type="button"
+        aria-pressed={tableMode === 'sensitivity'}
+        onClick={() => setTableMode('sensitivity')}
+        className={`editorial-datatable-pill ${
+          tableMode === 'sensitivity' ? 'editorial-datatable-pill-active' : ''
+        }`}
+      >
+        Scenario Sensitivity
+      </button>
+      <button
+        type="button"
+        aria-pressed={tableMode === 'yearly'}
+        onClick={() => setTableMode('yearly')}
+        className={`editorial-datatable-pill ${
+          tableMode === 'yearly' ? 'editorial-datatable-pill-active' : ''
+        }`}
+      >
+        Yearly Cash Flows
+      </button>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -373,7 +575,7 @@ export function BusinessCaseWorkbench({
           </div>
 
           <div className="h-[310px] w-full flex-1">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <ComposedChart data={chartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="year" tick={{ fill: 'var(--chart-axis)', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }} />
@@ -394,13 +596,14 @@ export function BusinessCaseWorkbench({
                 />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <ReferenceLine y={0} stroke="var(--border-strong)" strokeDasharray="4 4" />
-                <Bar dataKey="netFlow" name="Annual Net Cash Flow" fill="#34D399" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="netFlow" name="Annual Net Cash Flow" fill="#34D399" radius={[3, 3, 0, 0]} isAnimationActive={false} />
                 <Line
                   type="monotone"
                   dataKey="cumulativeDiscountedFlow"
                   name="Cumul. Discounted CF"
                   stroke="#0F5132"
                   strokeWidth={2.5}
+                  isAnimationActive={false}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -408,55 +611,42 @@ export function BusinessCaseWorkbench({
         </div>
       </section>
 
-      {/* Bear / Base / Bull Sensitivity Table */}
+      {/* Bear / Base / Bull Sensitivity & Yearly Cash Flows DataTable */}
       {result && (
-        <section className="editorial-card overflow-hidden">
-          <div className="px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="font-serif-editorial text-xl leading-tight">
-              Bear / Base / Bull Capital Sensitivity
-            </h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="editorial-table">
-              <thead>
-                <tr>
-                  <th>Scenario</th>
-                  <th className="text-right">NPV ({cur})</th>
-                  <th className="text-right">IRR %</th>
-                  <th className="text-right">Simple Payback</th>
-                  <th className="text-right">Discounted Payback</th>
-                  <th className="text-right">Profitability Index</th>
-                  <th className="text-right">ROI %</th>
-                  <th className="text-right">Total Net Benefit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[result.bear, result.base, result.bull].map((sc) => (
-                  <tr key={sc.scenario}>
-                    <td className="font-semibold uppercase">{sc.scenario}</td>
-                    <td
-                      className="text-right font-mono-num font-semibold"
-                      style={{ color: sc.npv >= 0 ? 'var(--accent)' : 'var(--crimson)' }}
-                    >
-                      {formatMoney(sc.npv, cur)}
-                    </td>
-                    <td className="text-right font-mono-num">
-                      {sc.irrPct !== null ? formatPct(sc.irrPct, 1) : 'N/A'}
-                    </td>
-                    <td className="text-right font-mono-num">
-                      {sc.simplePaybackYears !== null ? `${sc.simplePaybackYears.toFixed(2)} yrs` : 'N/A'}
-                    </td>
-                    <td className="text-right font-mono-num">
-                      {sc.discountedPaybackYears !== null ? `${sc.discountedPaybackYears.toFixed(2)} yrs` : 'N/A'}
-                    </td>
-                    <td className="text-right font-mono-num">{sc.profitabilityIndex.toFixed(2)}x</td>
-                    <td className="text-right font-mono-num">{formatPct(sc.roiPct, 1)}</td>
-                    <td className="text-right font-mono-num">{formatMoney(sc.totalNetBenefit, cur)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <section>
+          {tableMode === 'sensitivity' ? (
+            <DataTable<BusinessCaseScenarioSummary>
+              key="sensitivity"
+              rows={[result.bear, result.base, result.bull]}
+              columns={sensitivityColumns}
+              getRowId={(row) => row.scenario}
+              title="Bear / Base / Bull Capital Sensitivity"
+              subtitle={`Capital budgeting return metrics across ${result.horizonYears}-year investment horizon`}
+              headerRight={tableModeToggle}
+              searchable
+              searchPlaceholder="Search scenarios..."
+              pageSizeOptions={[3, 'all']}
+              defaultPageSize={3}
+              exportCsvFilename={`${model.metadata.id}-business-case-sensitivity.csv`}
+            />
+          ) : (
+            <DataTable<BusinessCaseYearlyFlow>
+              key="yearly"
+              rows={result.base.yearlyFlows}
+              columns={yearlyColumns}
+              getRowId={(row) => `year-${row.year}`}
+              title="Base Case Yearly Cash Flows"
+              subtitle={`Annual benefit, operating cost, net cash flow, and discounted cumulative DCF (${result.discountRatePct.toFixed(1)}% WACC)`}
+              headerRight={tableModeToggle}
+              searchable
+              searchPlaceholder="Search years..."
+              defaultSortCol="year"
+              defaultSortDir="asc"
+              pageSizeOptions={[5, 10, 'all']}
+              defaultPageSize={5}
+              exportCsvFilename={`${model.metadata.id}-business-case-yearly.csv`}
+            />
+          )}
         </section>
       )}
     </div>
