@@ -1,0 +1,335 @@
+/**
+ * 5-Provider BYOK AI CFO Adapter (OpenAI, Anthropic, Gemini, OpenRouter/Compat, Ollama).
+ * Uses native fetch + 30s AbortController timeout. Never persists API keys to disk.
+ * @author zallfm <16577717+zallfm@users.noreply.github.com>
+ */
+
+import type { AiAdvisorCompletion, AiAdvisorPort } from '../../application/index.js';
+import type { AiAdvisoryRequest } from '../../domain/index.js';
+
+export type ByokProvider =
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'ollama'
+  | 'openai-compatible'
+  | 'openrouter';
+
+export interface ByokAdapterConfig {
+  provider?: ByokProvider | undefined;
+  apiKey?: string | undefined;
+  model?: string | undefined;
+  baseUrl?: string | undefined;
+  timeoutMs?: number | undefined;
+}
+
+const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
+const DEFAULT_OPENAI_URL = 'https://api.openai.com/v1';
+const DEFAULT_OPENROUTER_URL = 'https://openrouter.ai/api/v1';
+const DEFAULT_ANTHROPIC_URL = 'https://api.anthropic.com/v1';
+const DEFAULT_GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta';
+
+const DEFAULT_MODELS: Record<ByokProvider, string> = {
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-3-5-sonnet-latest',
+  gemini: 'gemini-2.0-flash',
+  ollama: 'llama3.1',
+  'openai-compatible': 'openai/gpt-4o-mini',
+  openrouter: 'openai/gpt-4o-mini',
+};
+
+function normalizeOllamaBaseUrl(rawUrl?: string): string {
+  const base = (rawUrl && rawUrl.trim() ? rawUrl.trim() : DEFAULT_OLLAMA_URL)
+    .replace(/\/+$/, '')
+    .replace(/\/v1$/i, '');
+  return base || DEFAULT_OLLAMA_URL;
+}
+
+function stripTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+export class ByokAiAdapter implements AiAdvisorPort {
+  private readonly provider: ByokProvider | undefined;
+  private readonly apiKey: string | undefined;
+  private readonly model: string | undefined;
+  private readonly baseUrl: string | undefined;
+  private readonly timeoutMs: number;
+
+  constructor(config?: ByokAdapterConfig) {
+    const envProvider = process.env.BIZMODEL_AI_PROVIDER as ByokProvider | undefined;
+    this.provider = config?.provider ?? (envProvider || undefined);
+    this.apiKey = config?.apiKey ?? process.env.BIZMODEL_AI_API_KEY;
+    this.model = config?.model ?? process.env.BIZMODEL_AI_MODEL;
+    this.baseUrl = config?.baseUrl ?? process.env.BIZMODEL_AI_BASE_URL;
+    this.timeoutMs = config?.timeoutMs ?? 30_000;
+  }
+
+  isConfigured(): boolean {
+    if (!this.provider) {
+      return Boolean(this.apiKey && this.apiKey.trim().length > 0);
+    }
+    if (this.provider === 'ollama') {
+      return true;
+    }
+    return Boolean(this.apiKey && this.apiKey.trim().length > 0);
+  }
+
+  async advise(
+    _request: AiAdvisoryRequest,
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<AiAdvisorCompletion> {
+    const provider: ByokProvider = this.provider ?? 'openai';
+    const modelName =
+      this.model && this.model.trim().length > 0 ? this.model.trim() : DEFAULT_MODELS[provider];
+
+    if (provider !== 'ollama' && (!this.apiKey || this.apiKey.trim().length === 0)) {
+      throw new Error(`API key is required for provider '${provider}'`);
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    try {
+      switch (provider) {
+        case 'ollama':
+          return await this.callOllama(modelName, systemPrompt, userPrompt, controller.signal);
+        case 'anthropic':
+          return await this.callAnthropic(modelName, systemPrompt, userPrompt, controller.signal);
+        case 'gemini':
+          return await this.callGemini(modelName, systemPrompt, userPrompt, controller.signal);
+        case 'openai-compatible':
+        case 'openrouter':
+          return await this.callOpenAiCompat(
+            provider,
+            modelName,
+            systemPrompt,
+            userPrompt,
+            controller.signal,
+            this.baseUrl || DEFAULT_OPENROUTER_URL,
+          );
+        case 'openai':
+        default:
+          return await this.callOpenAiCompat(
+            'openai',
+            modelName,
+            systemPrompt,
+            userPrompt,
+            controller.signal,
+            this.baseUrl || DEFAULT_OPENAI_URL,
+          );
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async callOpenAiCompat(
+    providerLabel: string,
+    modelName: string,
+    systemPrompt: string,
+    userPrompt: string,
+    signal: AbortSignal,
+    baseUrl: string,
+  ): Promise<AiAdvisorCompletion> {
+    const url = `${stripTrailingSlashes(baseUrl)}/chat/completions`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.apiKey ?? ''}`,
+      },
+      body: JSON.stringify({
+        model: modelName,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`${providerLabel} HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+      usage?: { total_tokens?: number };
+    };
+    const content = json.choices?.[0]?.message?.content?.trim();
+    if (!content) {
+      throw new Error(`${providerLabel} returned empty completion`);
+    }
+
+    return {
+      content,
+      provider: providerLabel,
+      model: modelName,
+      tokensUsed: json.usage?.total_tokens,
+    };
+  }
+
+  private async callAnthropic(
+    modelName: string,
+    systemPrompt: string,
+    userPrompt: string,
+    signal: AbortSignal,
+  ): Promise<AiAdvisorCompletion> {
+    const base = stripTrailingSlashes(this.baseUrl || DEFAULT_ANTHROPIC_URL);
+    const url = `${base}/messages`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': this.apiKey ?? '',
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: modelName,
+        max_tokens: 2048,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`anthropic HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+
+    const json = (await res.json()) as {
+      content?: Array<{ type?: string; text?: string }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
+    };
+    const content = json.content
+      ?.filter((c) => c.type === 'text' && typeof c.text === 'string')
+      .map((c) => c.text)
+      .join('\n')
+      .trim();
+    if (!content) {
+      throw new Error('anthropic returned empty completion');
+    }
+
+    const tokensUsed =
+      json.usage &&
+      typeof json.usage.input_tokens === 'number' &&
+      typeof json.usage.output_tokens === 'number'
+        ? json.usage.input_tokens + json.usage.output_tokens
+        : undefined;
+
+    return {
+      content,
+      provider: 'anthropic',
+      model: modelName,
+      tokensUsed,
+    };
+  }
+
+  private async callGemini(
+    modelName: string,
+    systemPrompt: string,
+    userPrompt: string,
+    signal: AbortSignal,
+  ): Promise<AiAdvisorCompletion> {
+    const base = stripTrailingSlashes(this.baseUrl || DEFAULT_GEMINI_URL);
+    const url = `${base}/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(this.apiKey ?? '')}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemPrompt }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: userPrompt }],
+          },
+        ],
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`gemini HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+
+    const json = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+      usageMetadata?: { totalTokenCount?: number };
+    };
+    const content = json.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? '')
+      .join('\n')
+      .trim();
+    if (!content) {
+      throw new Error('gemini returned empty completion');
+    }
+
+    return {
+      content,
+      provider: 'gemini',
+      model: modelName,
+      tokensUsed: json.usageMetadata?.totalTokenCount,
+    };
+  }
+
+  private async callOllama(
+    modelName: string,
+    systemPrompt: string,
+    userPrompt: string,
+    signal: AbortSignal,
+  ): Promise<AiAdvisorCompletion> {
+    const rootUrl = normalizeOllamaBaseUrl(this.baseUrl);
+    const url = `${rootUrl}/api/generate`;
+    const res = await fetch(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: modelName,
+        prompt: `${systemPrompt}\n\n${userPrompt}`,
+        stream: false,
+      }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`ollama HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+
+    const json = (await res.json()) as {
+      response?: string;
+      eval_count?: number;
+      prompt_eval_count?: number;
+    };
+    const content = json.response?.trim();
+    if (!content) {
+      throw new Error('ollama returned empty response');
+    }
+
+    const tokensUsed =
+      typeof json.eval_count === 'number' || typeof json.prompt_eval_count === 'number'
+        ? (json.eval_count ?? 0) + (json.prompt_eval_count ?? 0)
+        : undefined;
+
+    return {
+      content,
+      provider: 'ollama',
+      model: modelName,
+      tokensUsed,
+    };
+  }
+}
