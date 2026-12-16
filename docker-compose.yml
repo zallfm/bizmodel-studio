@@ -1,0 +1,22 @@
+services:
+  bizmodel-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "4500:4500"
+    environment:
+      - PORT=4500
+      - HOST=0.0.0.0
+      - MODELS_DIR=/app/models
+      - SKILLS_DIR=/app/skills
+    volumes:
+      - ./models:/app/models
+      - ./skills:/app/skills
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4500/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped

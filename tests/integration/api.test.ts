@@ -1,0 +1,366 @@
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ByokAiAdapter } from '../../src/infrastructure/llm/byok-ai-adapter.js';
+import { createHttpServer } from '../../src/interfaces/http/server.js';
+
+const PROJECT_ROOT = resolve(import.meta.dirname, '../..');
+
+describe('HTTP REST API Integration Tests', () => {
+  let workDir: string;
+  let modelsDir: string;
+  let skillsDir: string;
+  let app: Awaited<ReturnType<typeof createHttpServer>>['app'];
+
+  beforeAll(async () => {
+    workDir = mkdtempSync(join(tmpdir(), 'bizmodel-api-test-'));
+    modelsDir = join(workDir, 'models');
+    skillsDir = join(workDir, 'skills');
+    cpSync(join(PROJECT_ROOT, 'models'), modelsDir, { recursive: true });
+    cpSync(join(PROJECT_ROOT, 'skills'), skillsDir, { recursive: true });
+
+    const server = await createHttpServer({ modelsDir, skillsDir });
+    app = server.app;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('serves /health, /docs, /docs/json, and /api/v1/templates', async () => {
+    const health = await app.inject({ method: 'GET', url: '/health' });
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({
+      status: 'ok',
+      version: '1.0.0',
+      service: 'bizmodel-studio',
+    });
+
+    const docs = await app.inject({ method: 'GET', url: '/docs' });
+    expect(docs.statusCode).toBe(200);
+
+    const docsJson = await app.inject({ method: 'GET', url: '/docs/json' });
+    expect(docsJson.statusCode).toBe(200);
+    expect(Object.keys(docsJson.json().paths)).toHaveLength(22);
+
+    const tpl = await app.inject({ method: 'GET', url: '/api/v1/templates' });
+    expect(tpl.statusCode).toBe(200);
+    expect(tpl.json().templates).toHaveLength(4);
+  });
+
+  it('lists starter models and supports full CRUD, YAML editing, duplication, and slug guards', async () => {
+    const listRes = await app.inject({ method: 'GET', url: '/api/v1/models' });
+    expect(listRes.statusCode).toBe(200);
+    const listBody = listRes.json() as { models: Array<{ id: string; lintScore: number }> };
+    expect(listBody.models).toHaveLength(4);
+    const plg = listBody.models.find((m) => m.id === 'b2b-saas-plg');
+    expect(plg?.lintScore).toBeGreaterThanOrEqual(80);
+
+    // Reject path traversal / invalid slug
+    const badCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: { id: '../escape', templateId: 'b2b-saas-plg' },
+    });
+    expect(badCreate.statusCode).toBe(400);
+
+    // Create from template
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: { id: 'acme-test', name: 'Acme Test SaaS', templateId: 'b2b-saas-plg' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().id).toBe('acme-test');
+
+    // Duplicate slug conflict -> 409
+    const conflict = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      payload: { id: 'acme-test', templateId: 'b2b-saas-plg' },
+    });
+    expect(conflict.statusCode).toBe(409);
+
+    // Get + Update JSON
+    const fetched = await app.inject({ method: 'GET', url: '/api/v1/models/acme-test' });
+    expect(fetched.statusCode).toBe(200);
+    const modelObj = fetched.json().model;
+    modelObj.financials.monthlyNewCustomers = 20;
+    const updated = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/models/acme-test',
+      payload: modelObj,
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().model.financials.monthlyNewCustomers).toBe(20);
+
+    // Raw YAML GET & PUT
+    const yamlRes = await app.inject({ method: 'GET', url: '/api/v1/models/acme-test/yaml' });
+    expect(yamlRes.statusCode).toBe(200);
+    expect(yamlRes.json().yaml).toContain('schemaVersion');
+
+    const badYaml = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/models/acme-test/yaml',
+      payload: { yaml: 'not: valid: model: [unclosed' },
+    });
+    expect(badYaml.statusCode).toBe(400);
+
+    const goodYamlPut = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/models/acme-test/yaml',
+      payload: { yaml: yamlRes.json().yaml },
+    });
+    expect(goodYamlPut.statusCode).toBe(200);
+
+    // Duplicate endpoint
+    const dupRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/acme-test/duplicate',
+      payload: { newId: 'acme-copy', name: 'Acme Copy' },
+    });
+    expect(dupRes.statusCode).toBe(201);
+    expect(dupRes.json().model.metadata.name).toBe('Acme Copy');
+
+    // Delete both
+    const del1 = await app.inject({ method: 'DELETE', url: '/api/v1/models/acme-test' });
+    expect(del1.statusCode).toBe(200);
+    const del2 = await app.inject({ method: 'DELETE', url: '/api/v1/models/acme-copy' });
+    expect(del2.statusCode).toBe(200);
+    const missing = await app.inject({ method: 'GET', url: '/api/v1/models/acme-test' });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('evaluates projections, scenarios, linter, simulations, pricing, business case, lean, actuals, and exports', async () => {
+    const evalRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/evaluate',
+      payload: { scenario: 'base', overrides: { priceMultiplier: 1.1 } },
+    });
+    expect(evalRes.statusCode).toBe(200);
+    expect(evalRes.json().projection.metrics.endingArr).toBeGreaterThan(3500000);
+    expect(evalRes.json().lint.score).toBeGreaterThanOrEqual(80);
+
+    const scenRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models/b2b-saas-plg/scenarios',
+    });
+    expect(scenRes.statusCode).toBe(200);
+    expect(scenRes.json().bull.metrics.endingArr).toBeGreaterThan(
+      scenRes.json().bear.metrics.endingArr,
+    );
+
+    const lintRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models/b2b-saas-plg/lint',
+    });
+    expect(lintRes.statusCode).toBe(200);
+    expect(lintRes.json().rules).toHaveLength(18);
+    expect(lintRes.json().score).toBeGreaterThanOrEqual(80);
+
+    const mcRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/simulate/monte-carlo',
+      payload: { iterations: 100, seed: 42 },
+    });
+    expect(mcRes.statusCode).toBe(200);
+    expect(mcRes.json().iterations).toBe(100);
+
+    const tornadoRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/simulate/tornado',
+      payload: { swingPct: 20, targetMetric: 'endingArr' },
+    });
+    expect(tornadoRes.statusCode).toBe(200);
+    expect(tornadoRes.json().items).toHaveLength(7);
+
+    const matrixRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/simulate/matrix',
+      payload: {
+        rowDriver: 'monthlyNewCustomers',
+        colDriver: 'monthlyLogoChurnRatePct',
+        steps: 5,
+      },
+    });
+    expect(matrixRes.statusCode).toBe(200);
+    expect(matrixRes.json().matrix).toHaveLength(5);
+
+    const goalSeekOk = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/simulate/goal-seek',
+      payload: {
+        driver: 'priceMultiplier',
+        targetMetric: 'endingArr',
+        targetValue: 4000000,
+      },
+    });
+    expect(goalSeekOk.statusCode).toBe(200);
+    expect(goalSeekOk.json().converged).toBe(true);
+
+    const goalSeekFail = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/simulate/goal-seek',
+      payload: {
+        driver: 'priceMultiplier',
+        targetMetric: 'endingArr',
+        targetValue: 999999999999,
+      },
+    });
+    expect(goalSeekFail.statusCode).toBe(422);
+
+    const pricingRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/pricing/analyze',
+      payload: { priceMultiplier: 1.0 },
+    });
+    expect(pricingRes.statusCode).toBe(200);
+    expect(pricingRes.json().vanWestendorp.sampleSize).toBe(25);
+
+    const surveyCsvRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/pricing/survey-csv',
+      payload: {
+        persist: false,
+        csv: 'tooCheap,cheap,expensive,tooExpensive\n40,80,180,260\n50,90,200,290',
+      },
+    });
+    expect(surveyCsvRes.statusCode).toBe(200);
+    expect(surveyCsvRes.json().vanWestendorp.sampleSize).toBe(2);
+
+    const bcRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models/corporate-roi-case/business-case',
+    });
+    expect(bcRes.statusCode).toBe(200);
+    expect(bcRes.json().decision).toBe('APPROVE');
+
+    const leanRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/models/b2b-saas-plg/lean-accounting',
+    });
+    expect(leanRes.statusCode).toBe(200);
+    expect(leanRes.json().pivotRecommendation.decision).toBe('PERSEVERE');
+
+    const actualsRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/actuals-csv',
+      payload: {
+        persist: false,
+        csv: 'month,newCustomers,churnedCustomers,endingCustomers,mrr,revenue,cogs,opex,endingCash\n1,16,1,60,9000,9000,1450,54000,1488000',
+      },
+    });
+    expect(actualsRes.statusCode).toBe(200);
+    expect(actualsRes.json().monthsCompared).toBe(1);
+
+    for (const fmt of ['memo', 'html', 'csv', 'specforge', 'mermaid']) {
+      const exp = await app.inject({
+        method: 'GET',
+        url: `/api/v1/models/b2b-saas-plg/export/${fmt}`,
+      });
+      expect(exp.statusCode).toBe(200);
+      expect(Object.keys(exp.json().files).length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('manages skills CRUD, protects built-in skills, and handles AI advisory + Ollama URL normalization', async () => {
+    const listSkills = await app.inject({ method: 'GET', url: '/api/v1/skills' });
+    expect(listSkills.statusCode).toBe(200);
+    expect(listSkills.json().skills).toHaveLength(6);
+
+    // Built-in skill deletion blocked
+    const delBuiltin = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/skills/vc-red-teamer',
+    });
+    expect(delBuiltin.statusCode).toBe(400);
+
+    // Create custom skill
+    const createSkill = await app.inject({
+      method: 'POST',
+      url: '/api/v1/skills',
+      payload: {
+        id: 'custom-board-critic',
+        name: 'Custom Board Critic',
+        description: 'Focuses on deferred revenue and rule of 40.',
+        role: 'board-observer',
+        priority: 70,
+        tags: ['custom'],
+        instructions: 'Check Rule of 40 and Deferred Revenue bridge.',
+      },
+    });
+    expect(createSkill.statusCode).toBe(201);
+
+    // Conflict on duplicate skill
+    const dupSkill = await app.inject({
+      method: 'POST',
+      url: '/api/v1/skills',
+      payload: {
+        id: 'custom-board-critic',
+        name: 'Custom Board Critic',
+        description: 'Dup',
+        instructions: 'Dup',
+      },
+    });
+    expect(dupSkill.statusCode).toBe(409);
+
+    // Update & delete custom skill
+    const updSkill = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/skills/custom-board-critic',
+      payload: { priority: 88 },
+    });
+    expect(updSkill.statusCode).toBe(200);
+    expect(updSkill.json().priority).toBe(88);
+
+    const delCustom = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/skills/custom-board-critic',
+    });
+    expect(delCustom.statusCode).toBe(200);
+
+    // AI advisory offline fallback
+    const aiRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/b2b-saas-plg/ai/advise',
+      payload: {
+        mode: 'vc-red-team',
+        offlineOnly: true,
+        question: 'What is the biggest sensitivity risk?',
+      },
+    });
+    expect(aiRes.statusCode).toBe(200);
+    expect(aiRes.json().offlineFallback).toBe(true);
+    expect(aiRes.json().skillsApplied).toContain('vc-red-teamer');
+
+    // Verify ByokAiAdapter strips /v1 for Ollama /api/generate
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ response: 'Ollama insight', eval_count: 42 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    try {
+      const adapter = new ByokAiAdapter({
+        provider: 'ollama',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        model: 'llama3.1',
+      });
+      expect(adapter.isConfigured()).toBe(true);
+      const out = await adapter.advise(
+        { modelId: 'b2b-saas-plg', mode: 'vc-red-team' },
+        'sys',
+        'usr',
+      );
+      expect(out.content).toBe('Ollama insight');
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://127.0.0.1:11434/api/generate',
+        expect.objectContaining({ method: 'POST' }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
